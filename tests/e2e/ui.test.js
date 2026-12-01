@@ -145,6 +145,25 @@ const SHOTS = process.env.SHOTS;
     assert.ok(await page.locator(".lib-grid.list").count());
   });
 
+  await step("paroles synchronisées dans le lecteur", async () => {
+    await page.keyboard.press("Escape");
+    await page.click("#lib-view");                       // back to grid
+    await page.click(".lt >> nth=0");
+    await page.keyboard.press("l");
+    await page.waitForSelector(".ly-line");
+    assert.ok(await page.locator(".ly-line").count() >= 10);
+    await page.waitForSelector(".ly-line.now", { timeout: 8000 });
+    await page.click(".ly-line >> nth=6");               // click a line → seek
+    await page.waitForFunction(() => document.getElementById("audio").currentTime >= 11.5);
+    await page.waitForFunction(() => document.querySelector(".ly-line.now")?.dataset.i >= "6");
+    const jobs = await api("/api/jobs");
+    assert.ok(jobs.some((j) => j.lyrics === "synced"), "job reports synced lyrics");
+    await page.waitForTimeout(400);
+    await shot("e2e-lyrics");
+    await page.keyboard.press("l");
+    assert.equal(await page.locator("#lyrics-panel").isHidden(), true);
+  });
+
   await step("suppression d'un fichier", async () => {
     await page.click("[data-more] >> nth=0");
     await page.click('[data-x="del"]');
@@ -168,6 +187,9 @@ const SHOTS = process.env.SHOTS;
     await page.waitForTimeout(800);
     const s = await api("/api/settings");
     assert.deepEqual([s.accent, s.filename_template, s.concurrency], ["sunset", "%(track,title)s", 5]);
+    await page.waitForFunction(() => /Version \d/.test(document.getElementById("ub-version").textContent));
+    assert.match(await page.locator("#ub-pill").innerText(), /\S/);
+    assert.match(await page.locator("#ext-path").inputValue(), /extension$/);
     await page.reload(); await page.keyboard.press("5");
     assert.equal(await page.evaluate(() => document.documentElement.dataset.accent), "sunset");
     await shot("e2e-settings");

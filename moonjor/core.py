@@ -207,6 +207,8 @@ FRIENDLY_ERRORS = [
     ("members-only", "Vidéo réservée aux membres de la chaîne : active « Cookies du navigateur »."),
     ("ffmpeg not found", "FFmpeg est introuvable : installe-le pour convertir l'audio."),
     ("Unable to download webpage", "Connexion à YouTube impossible. Vérifie ta connexion internet."),
+    ("Unable to connect to proxy", "Connexion refusée par un proxy ou un pare-feu. Vérifie ton réseau ou ton VPN."),
+    ("Got error: HTTP Error 403", "YouTube a refusé le téléchargement (403). Mets yt-dlp à jour dans Réglages, ou active les cookies du navigateur."),
     ("Requested format is not available", "Format indisponible pour cette vidéo. Mets yt-dlp à jour ou choisis un autre format."),
 ]
 

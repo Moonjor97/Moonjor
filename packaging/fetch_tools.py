@@ -13,6 +13,13 @@ FFMPEG = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-
 DENO = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip"
 
 
+
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 def fetch(url: str) -> zipfile.ZipFile:
     print(f"↓ {url}", flush=True)
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "moonjor-build"}), timeout=300) as r:

@@ -18,6 +18,12 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
+for _stream in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252: never crash on accents/emoji
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 from moonjor.paths import APP_DIR, setup_environment
 
 setup_environment()  # bundled ffmpeg/deno on PATH + newer yt-dlp if downloaded — before importing yt_dlp

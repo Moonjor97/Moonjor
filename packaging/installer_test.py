@@ -22,6 +22,13 @@ EXE = APP / "Moonjor.exe"
 START_MENU = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Moonjor.lnk"
 
 
+
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 def check(cond, msg):
     print(("  ✔ " if cond else "  ✘ ") + msg, flush=True)
     if not cond:

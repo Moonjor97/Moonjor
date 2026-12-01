@@ -31,6 +31,10 @@ def extract_info(self, url, download=True, *a, **kw):
 
 
 yt_dlp.YoutubeDL.extract_info = extract_info
+
+from moonjor import lyrics  # noqa: E402
+SYNCED = "\n".join(f"[00:{i * 2:02d}.00] Ligne de test numéro {i + 1}" for i in range(14))
+lyrics.fetch = lambda artist, title, album=None, duration=None: {"plain": SYNCED, "synced": SYNCED, "instrumental": False}
 core.settings_store.data = {**core.DEFAULT_SETTINGS, "output_dir": tempfile.mkdtemp(prefix="moonjor-e2e-"),
                             "sponsorblock": False, "rate_limit": "150K"}
 app.run("127.0.0.1", int(os.environ.get("PORT", 8798)), threaded=True)
