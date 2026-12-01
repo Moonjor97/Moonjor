@@ -16,13 +16,17 @@ import yt_dlp
 from yt_dlp.postprocessor.common import PostProcessor
 from yt_dlp.utils import download_range_func
 
-APP_DIR = Path(os.environ.get("MOONJOR_HOME", Path.home() / ".moonjor"))
+from . import lyrics as lyrics_mod
+from . import notify
+from .paths import APP_DIR, CACHE_DIR
+
 APP_DIR.mkdir(parents=True, exist_ok=True)
 SETTINGS_FILE = APP_DIR / "settings.json"
 HISTORY_FILE = APP_DIR / "history.json"
 
 AUDIO_FORMATS = {"mp3", "m4a", "flac", "opus", "wav", "ogg"}
 VIDEO_FORMATS = {"mp4", "webm", "mkv"}
+LYRICS_EXT = {".mp3", ".m4a", ".flac", ".opus", ".ogg"}
 MEDIA_EXT = {".mp3", ".m4a", ".flac", ".opus", ".wav", ".ogg", ".mp4", ".webm", ".mkv", ".aac"}
 NO_COVER = {"wav"}  # containers where thumbnail embedding is not supported
 
@@ -44,6 +48,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "cookies_browser": "",
     "rate_limit": "",
     "accent": "violet",
+    "lyrics": True,
+    "lyrics_lrc": True,
+    "notifications": True,
+    "auto_update": True,
 }
 
 
@@ -291,6 +299,7 @@ class Job:
         self.stage = "En attente"
         self.error = None
         self.filepath = None
+        self.lyrics = None  # None | "plain" | "synced" | "none"
         self.created = time.time()
         self.cancel_flag = False
 
@@ -298,7 +307,7 @@ class Job:
         return {
             k: getattr(self, k)
             for k in ("id", "url", "title", "channel", "thumbnail", "duration", "status", "progress",
-                      "speed", "eta", "size", "stage", "error", "filepath", "created")
+                      "speed", "eta", "size", "stage", "error", "filepath", "created", "lyrics")
         } | {"format": self.opts.get("format"), "quality": self.opts.get("quality")}
 
 
@@ -312,6 +321,10 @@ class DownloadQueue:
         self.workers = max(1, workers)
         self.active = 0
         self.pending: deque[Job] = deque()
+        self.ui_focused = False
+        self.ui_seen = 0.0
+        self._notes: list[Job] = []
+        self._note_timer: threading.Timer | None = None
 
     # -- change notification (Server-Sent Events) --
     def bump(self):
@@ -380,6 +393,7 @@ class DownloadQueue:
             self._download(job)
             job.status, job.stage, job.progress = "done", "Terminé", 100
             add_history(job)
+            self._notify(job)
         except Cancelled:
             job.status, job.stage = "cancelled", "Annulé"
         except Exception as e:  # noqa: BLE001
@@ -387,6 +401,7 @@ class DownloadQueue:
                 job.status, job.stage = "cancelled", "Annulé"
             else:
                 job.status, job.stage, job.error = "error", "Erreur", friendly_error(e)
+                self._notify(job)
         finally:
             with self.lock:
                 self.active -= 1
@@ -518,12 +533,71 @@ class DownloadQueue:
                 job.channel = info.get("artist") or job.channel
                 job.thumbnail = job.thumbnail or best_thumb(info)
             job.filepath = self._collect(workdir, outdir, job.filepath, s.get("skip_existing", True))
+            if info and o.get("lyrics", s.get("lyrics")) and not o.get("split_chapters", s["split_chapters"]):
+                self._add_lyrics(job, info, o, s)
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
             try:
                 workdir.parent.rmdir()
             except OSError:
                 pass
+
+    def _add_lyrics(self, job: Job, info: dict, o: dict, s: dict):
+        path = Path(job.filepath or "")
+        if path.suffix.lower() not in LYRICS_EXT:
+            return
+        job.status, job.stage = "processing", "Recherche des paroles"
+        self.bump()
+        artist = info.get("meta_artist") or info.get("artist") or (info.get("uploader") or "").removesuffix(" - Topic")
+        title = info.get("meta_title") or info.get("track") or info.get("title") or ""
+        trimmed = bool(o.get("start") or o.get("end"))
+        try:
+            res = lyrics_mod.fetch(artist, title, info.get("meta_album") or info.get("album"),
+                                   None if trimmed else info.get("duration"))
+            job.lyrics = "none"
+            if res and res.get("plain"):
+                lyrics_mod.embed(path, res["plain"])
+                job.lyrics = "plain"
+            if res and res.get("synced"):
+                job.lyrics = "synced"
+                if o.get("lyrics_lrc", s.get("lyrics_lrc", True)):
+                    lyrics_mod.write_lrc(path, res["synced"], artist, title)
+        except Exception:  # lyrics are optional: never fail the download
+            job.lyrics = "none"
+
+    # -- desktop notifications (batched; skipped while the window has focus) --
+    def ui_state(self, focused: bool):
+        self.ui_focused, self.ui_seen = focused, time.time()
+
+    def _notify(self, job: Job):
+        if not get_settings().get("notifications", True):
+            return
+        if self.ui_focused and time.time() - self.ui_seen < 45:
+            return
+        with self.lock:
+            self._notes.append(job)
+            if not self._note_timer:
+                self._note_timer = threading.Timer(1.5, self._flush_notes)
+                self._note_timer.daemon = True
+                self._note_timer.start()
+
+    def _flush_notes(self):
+        with self.lock:
+            batch, self._notes, self._note_timer = self._notes, [], None
+        done = [j for j in batch if j.status == "done"]
+        failed = [j for j in batch if j.status == "error"]
+        if len(done) == 1:
+            j = done[0]
+            notify.show("Téléchargement terminé", f"{j.title} · {j.channel}".strip(" ·"),
+                        image=cover_for_notification(j), folder=str(Path(j.filepath).parent) if j.filepath else None,
+                        file=j.filepath)
+        elif done:
+            names = ", ".join(j.title for j in done[:3]) + ("…" if len(done) > 3 else "")
+            notify.show(f"{len(done)} titres téléchargés", names, image=cover_for_notification(done[0]),
+                        folder=str(Path(done[0].filepath).parent) if done[0].filepath else None)
+        if failed:
+            notify.show("Échec du téléchargement" if len(failed) == 1 else f"{len(failed)} échecs",
+                        f"{failed[0].title} : {failed[0].error}" if len(failed) == 1 else ", ".join(j.title for j in failed[:3]))
 
     @staticmethod
     def _collect(workdir: Path, outdir: Path, hint: str | None, keep_existing: bool) -> str | None:
@@ -550,6 +624,32 @@ queue = DownloadQueue(int(settings_store.data.get("concurrency", 3)))
 # ----------------------------------------------------------------------------
 # History & library
 # ----------------------------------------------------------------------------
+def cover_for_notification(job: Job) -> str | None:
+    if not job.filepath:
+        return None
+    data = embedded_cover(Path(job.filepath))
+    if not data:
+        return None
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    for old in sorted(CACHE_DIR.glob("cover-*.jpg"))[:-20]:
+        old.unlink(missing_ok=True)
+    dest = CACHE_DIR / f"cover-{job.id}.jpg"
+    dest.write_bytes(data)
+    return str(dest)
+
+
+def enqueue_url(url: str, opts: dict, meta: dict | None = None) -> dict:
+    """Queue a video or a whole playlist from a bare URL (used by the Chrome extension)."""
+    m = re.search(r"[?&]list=([\w-]+)", url)
+    whole = m and ("/playlist" in url or opts.pop("whole_playlist", False))
+    opts.pop("whole_playlist", None)
+    if whole:
+        info = get_info(f"https://www.youtube.com/playlist?list={m.group(1)}")
+        ids = [queue.add(e["url"], {**opts, "playlist_title": info["title"]}, e).id for e in info["entries"] if e.get("url")]
+        return {"jobs": ids, "playlist": info["title"], "count": len(ids)}
+    return {"jobs": [queue.add(url, opts, meta or {}).id], "count": 1}
+
+
 def add_history(job: Job):
     item = {
         "id": job.id, "url": job.url, "title": job.title, "channel": job.channel,

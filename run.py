@@ -1,53 +1,129 @@
 #!/usr/bin/env python3
-"""Lance Moonjor : serveur local + fenêtre (pywebview) ou navigateur."""
+"""Lance Moonjor : serveur local + fenêtre (pywebview) ou navigateur.
+
+    python run.py                 fenêtre native si pywebview est installé, sinon navigateur
+    python run.py --browser       forcer le navigateur
+    python run.py --headless      serveur seul
+    Moonjor.exe "moonjor://download?url=https://youtu.be/..."   (lien envoyé par l'extension Chrome)
+"""
 import argparse
+import json
 import logging
+import os
 import socket
+import sys
 import threading
+import time
+import urllib.parse
+import urllib.request
 import webbrowser
 
-from moonjor.server import app
+from moonjor.paths import APP_DIR, setup_environment
+
+setup_environment()  # bundled ffmpeg/deno on PATH + newer yt-dlp if downloaded — before importing yt_dlp
+if sys.stdout is None or sys.stderr is None:  # windowed .exe has no console: keep a log instead
+    _log = open(APP_DIR / "moonjor.log", "a", encoding="utf-8", buffering=1)
+    sys.stdout = sys.stdout or _log
+    sys.stderr = sys.stderr or _log
+
+DEFAULT_PORT = 8765
 
 
-def free_port(preferred: int) -> int:
+def port_is_free(port: int) -> bool:
     with socket.socket() as s:
         try:
-            s.bind(("127.0.0.1", preferred))
-            return preferred
+            s.bind(("127.0.0.1", port))
+            return True
         except OSError:
-            s.bind(("127.0.0.1", 0))
-            return s.getsockname()[1]
+            return False
+
+
+def running_instance(port: int):
+    """Return the status of a Moonjor already listening on this port, else None."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=1.5) as r:
+            data = json.loads(r.read())
+            return data if data.get("app") == "moonjor" else None
+    except Exception:
+        return None
+
+
+def parse_protocol(args) -> str | None:
+    """moonjor://download?url=… → the URL to download."""
+    for a in args:
+        if a.startswith("moonjor:"):
+            q = urllib.parse.urlparse(a).query
+            return (urllib.parse.parse_qs(q).get("url") or [None])[0]
+    return None
+
+
+def post(port: int, path: str, body: dict):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read())
 
 
 def main():
     ap = argparse.ArgumentParser(description="Moonjor — YouTube music downloader")
-    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--browser", action="store_true", help="ouvrir dans le navigateur au lieu d'une fenêtre")
     ap.add_argument("--headless", action="store_true", help="ne rien ouvrir (serveur seul)")
-    args = ap.parse_args()
+    args, extra = ap.parse_known_args()
+    link_url = parse_protocol(extra + sys.argv[1:])
+    restarted = os.environ.pop("MOONJOR_RESTARTED", None) == "1"
+
+    # Single instance: hand the link to the running Moonjor and quit.
+    if not restarted and (inst := running_instance(args.port)):
+        if link_url:
+            post(args.port, "/api/enqueue-url", {"url": link_url, "options": {}})
+        if not args.headless and not link_url:
+            webbrowser.open(f"http://127.0.0.1:{args.port}")
+        return
+
+    port = args.port
+    if restarted:  # wait for the previous process to release the port
+        for _ in range(50):
+            if port_is_free(port):
+                break
+            time.sleep(0.1)
+    if not port_is_free(port):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+
+    from moonjor import core, updater
+    from moonjor.server import app
 
     logging.getLogger("werkzeug").setLevel(logging.ERROR)
-    port = free_port(args.port)
     url = f"http://127.0.0.1:{port}"
     serve = lambda: app.run("127.0.0.1", port, threaded=True, use_reloader=False)  # noqa: E731
+    updater.auto_update_in_background(core.get_settings().get("auto_update", True))
+    if link_url:
+        threading.Timer(1.5, lambda: core.enqueue_url(link_url, {})).start()
 
     print(f"\n  🌙 Moonjor est lancé → {url}\n  (Ctrl+C pour quitter)\n")
     if args.headless:
         serve()
         return
+    server = threading.Thread(target=serve, daemon=True)
+    server.start()
     if not args.browser:
         try:
             import webview  # pywebview (optionnel)
-            threading.Thread(target=serve, daemon=True).start()
             webview.create_window("Moonjor", url, width=1320, height=860, min_size=(900, 620),
                                   background_color="#07060b")
             webview.start()
             return
-        except ImportError:
-            pass
-    threading.Timer(1.0, lambda: webbrowser.open(url)).start()
-    serve()
-
+        except Exception as e:  # pywebview absent or WebView2 missing → browser
+            print(f"  (fenêtre native indisponible : {e.__class__.__name__}, ouverture du navigateur)")
+    if not restarted:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    try:
+        while server.is_alive():
+            server.join(1)
+    except KeyboardInterrupt:
+        pass
 
 if __name__ == "__main__":
     main()

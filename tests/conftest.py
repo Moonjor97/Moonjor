@@ -132,7 +132,7 @@ def fake_extractor(monkeypatch):
 @pytest.fixture()
 def outdir(tmp_path):
     """Fresh output directory + default settings for every test."""
-    core.settings_store.data = {**core.DEFAULT_SETTINGS, "output_dir": str(tmp_path / "Music"), "sponsorblock": False}
+    core.settings_store.data = {**core.DEFAULT_SETTINGS, "output_dir": str(tmp_path / "Music"), "sponsorblock": False, "lyrics": False, "notifications": False}
     core.history_store.data = []
     core.queue.jobs.clear()
     core.queue.order.clear()

@@ -31,6 +31,7 @@
         <div class="ring"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5"/><circle id="ring-fg" cx="18" cy="18" r="15.5"/></svg><b id="ring-val">0</b></div>
         <div><b id="stat-active">Aucun téléchargement</b><small id="stat-sub">Prêt à télécharger</small></div>
       </div>
+      <button class="update-chip" id="update-chip" hidden><svg data-i="download"></svg><span>Mise à jour dispo</span></button>
       <div class="side-foot"><span id="ffmpeg-state" class="dot"></span><small id="version">yt-dlp</small></div>
     </aside>
 
@@ -66,6 +67,7 @@
             <label class="switch"><input type="checkbox" data-opt="normalize"><i></i><span><b>Normaliser le volume</b><small>Loudness −14 LUFS (Spotify)</small></span></label>
             <label class="switch"><input type="checkbox" data-opt="sponsorblock"><i></i><span><b>SponsorBlock</b><small>Couper intros, blabla & sponsors</small></span></label>
             <label class="switch"><input type="checkbox" data-opt="split_chapters"><i></i><span><b>Découper les chapitres</b><small>Un fichier par chapitre (mix, albums)</small></span></label>
+            <label class="switch"><input type="checkbox" data-opt="lyrics"><i></i><span><b>Paroles</b><small>Intégrées au fichier + .lrc synchronisé</small></span></label>
           </div>
         </div>
 
@@ -150,6 +152,23 @@
             </div>
             <label class="switch"><input type="checkbox" data-set="parse_artist_title"><i></i><span><b>Détection « Artiste - Titre »</b><small>Nettoie (Official Video), [Lyrics]…</small></span></label>
           </div>
+          <div class="card" id="card-updates">
+            <h3><svg data-i="sparkles"></svg> Mises à jour & intégrations</h3>
+            <div class="update-box" id="update-box">
+              <div class="ub-head"><div><b>Moteur yt-dlp</b><small id="ub-version">Vérification…</small></div><span class="pill-status" id="ub-pill">…</span></div>
+              <div class="ub-actions" id="ub-actions"></div>
+            </div>
+            <label class="switch"><input type="checkbox" data-set="auto_update"><i></i><span><b>Mise à jour automatique</b><small>Installe la dernière version au démarrage</small></span></label>
+            <label class="switch"><input type="checkbox" data-set="notifications"><i></i><span><b>Notifications du système</b><small>Quand un téléchargement se termine en arrière-plan</small></span></label>
+            <label class="switch"><input type="checkbox" data-set="lyrics_lrc"><i></i><span><b>Fichier .lrc synchronisé</b><small>Paroles en karaoké dans les lecteurs compatibles</small></span></label>
+            <h3 class="mt"><svg data-i="puzzle"></svg> Extension Chrome</h3>
+            <ol class="steps">
+              <li>Ouvre <code>chrome://extensions</code> et active le <b>Mode développeur</b>.</li>
+              <li>Clique sur <b>Charger l'extension non empaquetée</b> et choisis le dossier ci-dessous.</li>
+              <li>Un bouton <b>Télécharger avec Moonjor</b> apparaît sous chaque vidéo YouTube.</li>
+            </ol>
+            <div class="row ext-row"><input class="input" id="ext-path" readonly><button class="btn ghost" id="ext-open">Ouvrir</button></div>
+          </div>
           <div class="card">
             <h3><svg data-i="palette"></svg> Apparence</h3>
             <div class="accents" id="accents"></div>
@@ -160,6 +179,7 @@
               <li><kbd>Espace</kbd><span>Lecture / pause</span></li>
               <li><kbd>←</kbd> <kbd>→</kbd><span>Avancer / reculer de 10 s</span></li>
               <li><kbd>1</kbd>…<kbd>5</kbd><span>Changer de page</span></li>
+              <li><kbd>L</kbd><span>Afficher les paroles</span></li>
             </ul>
           </div>
         </div>
@@ -184,11 +204,16 @@
         <div class="p-seek"><small id="p-cur">0:00</small><div class="range" id="p-bar"><div id="p-buf"></div><div id="p-fill"></div></div><small id="p-dur">0:00</small></div>
       </div>
       <div class="p-right">
+        <button class="icon-btn ghost sm" id="p-lyrics" title="Paroles (L)"><svg data-i="mic"></svg></button>
         <button class="icon-btn ghost sm" id="p-mute"><svg data-i="volume"></svg></button>
         <div class="range vol" id="p-vol"><div id="p-vol-fill"></div></div>
       </div>
       <audio id="audio" preload="metadata"></audio>
     </footer>
+    <section class="lyrics-panel" id="lyrics-panel" hidden>
+      <header><div><b id="ly-title">Paroles</b><small id="ly-sub"></small></div><button class="icon-btn ghost sm" id="ly-close" title="Fermer"><svg data-i="x"></svg></button></header>
+      <div class="ly-body" id="ly-body"></div>
+    </section>
   </div>
 
   <div class="modal" id="modal" hidden><div class="modal-card" id="modal-card"></div></div>

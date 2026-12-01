@@ -10,10 +10,23 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
 
-from . import core
+import sys
+import threading
+import time
 
-STATIC = Path(__file__).parent / "static"
+from . import core, lyrics, updater
+from .paths import EXTENSION_DIR, FROZEN, STATIC
+
 app = Flask(__name__, static_folder=None)
+ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
+
+
+@app.before_request
+def only_local():
+    """Refuse requests addressed to another host name (DNS-rebinding protection)."""
+    host = (request.host or "").rsplit(":", 1)[0].strip("[]")
+    if host not in ALLOWED_HOSTS:
+        abort(403)
 
 
 def err(msg: str, code: int = 400):
@@ -33,7 +46,7 @@ def static_files(name):
 @app.get("/api/status")
 def status():
     import yt_dlp
-    return jsonify({"ffmpeg": core.ffmpeg_available(), "js_runtime": next(iter(core.js_runtimes()), None),
+    return jsonify({"app": "moonjor", "frozen": FROZEN, "ffmpeg": core.ffmpeg_available(), "js_runtime": next(iter(core.js_runtimes()), None),
                     "ytdlp": yt_dlp.version.__version__,
                     "settings": core.get_settings()})
 
@@ -168,7 +181,10 @@ def api_open():
     root = Path(os.path.expanduser(core.get_settings()["output_dir"]))
     root.mkdir(parents=True, exist_ok=True)
     p = core.safe_library_path(target) if target else None
-    folder = p.parent if p else root
+    return _open_in_file_manager(p.parent if p else root, p)
+
+
+def _open_in_file_manager(folder: Path, p: Path | None):
     try:
         system = platform.system()
         if system == "Windows":
@@ -199,3 +215,99 @@ def api_pick_folder():
     except Exception as e:  # noqa: BLE001
         return err(f"Sélecteur indisponible : {e}", 500)
     return jsonify({"path": folder or None})
+
+
+# ── Chrome extension / bare URLs ───────────────────────────────────────────
+@app.post("/api/enqueue-url")
+def api_enqueue_url():
+    body = request.json or {}
+    url = (body.get("url") or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return err("URL invalide")
+    try:
+        return jsonify(core.enqueue_url(url, dict(body.get("options") or {}), body.get("meta") or {}))
+    except Exception as e:  # noqa: BLE001
+        return err(core.friendly_error(e), 502)
+
+
+@app.get("/api/extension")
+def api_extension():
+    return jsonify({"path": str(EXTENSION_DIR), "exists": EXTENSION_DIR.is_dir()})
+
+
+@app.post("/api/extension/open")
+def api_extension_open():
+    if not EXTENSION_DIR.is_dir():
+        return err("Dossier de l'extension introuvable", 404)
+    return _open_in_file_manager(EXTENSION_DIR, None)
+
+
+# ── UI focus (desktop notifications only when the window is in background) ──
+@app.post("/api/ui-state")
+def api_ui_state():
+    core.queue.ui_state(bool((request.json or {}).get("focused")))
+    return jsonify(ok=True)
+
+
+# ── Lyrics ─────────────────────────────────────────────────────────────────
+@app.get("/api/lyrics")
+def api_lyrics():
+    p = core.safe_library_path(request.args.get("path", ""))
+    if not p:
+        abort(404)
+    data = lyrics.read(p)
+    data["lines"] = lyrics.parse_lrc(data["synced"]) if data.get("synced") else []
+    return jsonify(data)
+
+
+@app.post("/api/lyrics")
+def api_lyrics_fetch():
+    """Look lyrics up online for a file already in the library and store them."""
+    import mutagen
+    p = core.safe_library_path((request.json or {}).get("path", ""))
+    if not p:
+        return err("Fichier introuvable", 404)
+    f = mutagen.File(p, easy=True)
+    tag = lambda k: (f.get(k) or [""])[0] if f is not None and f.tags is not None else ""  # noqa: E731
+    title = tag("title") or p.stem.split(" - ", 1)[-1]
+    artist = tag("artist") or (p.stem.split(" - ", 1)[0] if " - " in p.stem else "")
+    try:
+        res = lyrics.fetch(artist, title, tag("album") or None, f.info.length if f is not None else None)
+    except Exception as e:  # noqa: BLE001
+        return err(f"Service de paroles injoignable : {e}", 502)
+    if not res or not (res.get("plain") or res.get("synced")):
+        return err("Aucune parole trouvée pour ce titre", 404)
+    if res.get("plain"):
+        lyrics.embed(p, res["plain"])
+    if res.get("synced"):
+        lyrics.write_lrc(p, res["synced"], artist, title)
+    data = lyrics.read(p)
+    data["lines"] = lyrics.parse_lrc(data["synced"]) if data.get("synced") else []
+    return jsonify(data)
+
+
+# ── yt-dlp updates & restart ───────────────────────────────────────────────
+@app.get("/api/update")
+def api_update_status():
+    return jsonify(updater.status())
+
+
+@app.post("/api/update/check")
+def api_update_check():
+    return jsonify(updater.check(force=True))
+
+
+@app.post("/api/update/install")
+def api_update_install():
+    return jsonify(updater.install())
+
+
+@app.post("/api/restart")
+def api_restart():
+    def go():
+        time.sleep(0.6)
+        args = [sys.executable] + ([] if FROZEN else [sys.argv[0]]) + [a for a in sys.argv[1:] if not a.startswith("moonjor:")]
+        subprocess.Popen(args, env={**os.environ, "MOONJOR_RESTARTED": "1"}, close_fds=True)
+        os._exit(0)
+    threading.Thread(target=go, daemon=True).start()
+    return jsonify(ok=True)

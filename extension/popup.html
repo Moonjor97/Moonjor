@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Moonjor</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon48.png" alt="" width="30" height="30">
+    <div><b>Moonjor</b><small id="state">Connexion…</small></div>
+    <span class="dot" id="dot"></span>
+  </header>
+
+  <section id="video" hidden>
+    <div class="thumb" id="thumb"></div>
+    <b id="title"></b>
+    <div class="seg" id="formats"></div>
+    <label class="check" id="pl-row" hidden><input type="checkbox" id="whole"> Toute la playlist</label>
+    <button class="go" id="go">Télécharger</button>
+  </section>
+
+  <section id="novideo" class="hint" hidden>Ouvre une vidéo ou une playlist YouTube pour la télécharger.</section>
+
+  <section id="offline" class="hint" hidden>
+    Moonjor n'est pas lancé sur cet ordinateur.
+    <button class="go ghost" id="launch">Lancer Moonjor</button>
+  </section>
+
+  <section id="jobs-wrap" hidden>
+    <h2>Téléchargements</h2>
+    <div id="jobs"></div>
+  </section>
+
+  <footer><button id="open">Ouvrir Moonjor ↗</button></footer>
+  <script src="popup.js"></script>
+</body>
+</html>

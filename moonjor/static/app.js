@@ -55,6 +55,10 @@ const ICONS = {
   image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
   gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   film: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18M3 7.5h4M3 12h18M3 16.5h4M17 3v18M17 7.5h4M17 16.5h4"/>',
+  mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  puzzle: '<path d="M15.39 4.39a1 1 0 0 0 1.68-.47 2.5 2.5 0 1 1 3.01 3.01 1 1 0 0 0-.47 1.68l1.68 1.68a2.41 2.41 0 0 1 0 3.41l-1.68 1.69a1 1 0 0 1-1.68-.47 2.5 2.5 0 1 0-3.01 3.01 1 1 0 0 1 .47 1.68l-1.68 1.68a2.41 2.41 0 0 1-3.41 0l-1.69-1.68a1 1 0 0 0-1.68.47 2.5 2.5 0 1 1-3.01-3.01 1 1 0 0 0 .47-1.68l-1.68-1.68a2.41 2.41 0 0 1 0-3.41L4.39 8.6a1 1 0 0 1 1.68.47 2.5 2.5 0 1 0 3.01-3.01 1 1 0 0 1-.47-1.68l1.68-1.68a2.41 2.41 0 0 1 3.41 0z"/>',
+  power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
   save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7M7 3v4a1 1 0 0 0 1 1h7"/>',
 };
 const ico = (n, cls = "ico") => `<svg class="${cls}" viewBox="0 0 24 24">${ICONS[n] || ""}</svg>`;
@@ -112,7 +116,7 @@ const TEMPLATES = [
   ["Date - Titre", "%(upload_date>%Y-%m-%d)s - %(title)s"],
   ["Titre [ID]", "%(title)s [%(id)s]"],
 ];
-const ADV_KEYS = ["embed_thumbnail", "square_cover", "embed_metadata", "normalize", "sponsorblock", "split_chapters"];
+const ADV_KEYS = ["embed_thumbnail", "square_cover", "embed_metadata", "normalize", "sponsorblock", "split_chapters", "lyrics"];
 
 const S = {
   settings: {}, jobs: [], prevStatus: {}, queueFilter: "all", lib: [], libDirty: true,
@@ -508,6 +512,7 @@ function jobInner(j) {
       <div class="line"><span class="st">${esc(j.stage || STATUS_LABEL[j.status])}</span>
         ${j.status === "downloading" ? `<span>${pct.toFixed(0)}%</span>${j.speed ? `<span>${fmtBytes(j.speed)}/s</span>` : ""}${j.eta != null ? `<span>reste ${fmtDur(j.eta)}</span>` : ""}${j.size ? `<span>${fmtBytes(j.size)}</span>` : ""}` : ""}
         ${j.status === "done" && j.duration ? `<span>${fmtDur(j.duration)}</span>` : ""}
+        ${j.status === "done" && (j.lyrics === "synced" || j.lyrics === "plain") ? `<span class="lyr-badge">♪ Paroles${j.lyrics === "synced" ? " synchronisées" : ""}</span>` : ""}
       </div>
       ${j.error ? `<div class="err">${esc(j.error)}</div>` : ""}
     </div>
@@ -734,6 +739,7 @@ function loadTrack(t) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist || "", album: "Moonjor", artwork: t.thumbnail ? [{ src: t.thumbnail }] : [] });
   }
   if (S.view === "library") renderLibrary();
+  if (LY.open) loadLyrics();
 }
 function initAudioGraph() {
   if (actx) return;
@@ -775,6 +781,7 @@ audio.addEventListener("timeupdate", () => {
   $("#p-cur").textContent = fmtDur(audio.currentTime);
   $("#p-dur").textContent = fmtDur(d);
   if (!seeking) $("#p-fill").style.width = d ? (audio.currentTime / d * 100) + "%" : "0";
+  if (LY.open && LY.lines.length) syncLyrics();
 });
 audio.addEventListener("progress", () => {
   const d = audio.duration; if (!d || !audio.buffered.length) return;
@@ -860,6 +867,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft" && audio.src) audio.currentTime -= 10;
   const views = ["home", "queue", "library", "history", "settings"];
   if (/^[1-5]$/.test(e.key)) go(views[+e.key - 1]);
+  if (e.key.toLowerCase() === "l") toggleLyrics();
 });
 document.addEventListener("paste", (e) => {
   if (typing(e)) return;
@@ -877,7 +885,116 @@ window.addEventListener("drop", (e) => {
   else toast("Lien non reconnu", "Dépose un lien YouTube", "bad");
 });
 
+/* ───────────── Lyrics panel ───────────── */
+const LY = { open: false, lines: [], idx: -1, path: null };
+function toggleLyrics(force) {
+  LY.open = force ?? !LY.open;
+  $("#lyrics-panel").hidden = !LY.open;
+  $("#p-lyrics").classList.toggle("on", LY.open);
+  if (LY.open) loadLyrics();
+}
+async function loadLyrics(fetchOnline = false) {
+  const body = $("#ly-body"), t = S.current;
+  $("#ly-title").textContent = t ? t.title : "Paroles";
+  $("#ly-sub").textContent = t ? (t.artist || "") : "";
+  LY.lines = []; LY.idx = -1; LY.path = t?.path || null;
+  body.className = "ly-body";
+  if (!t) { body.innerHTML = `<div class="ly-empty">Lance un titre pour voir ses paroles.</div>`; return; }
+  body.innerHTML = `<div class="ly-empty"><i class="spin" style="display:inline-block"></i></div>`;
+  let d;
+  try {
+    d = fetchOnline ? await api("/api/lyrics", { method: "POST", body: { path: t.path } }) : await api(`/api/lyrics?path=${encodeURIComponent(t.path)}`);
+  } catch (err) {
+    if (LY.path !== t.path) return;
+    body.innerHTML = `<div class="ly-empty">${esc(fetchOnline ? err.message : "Paroles indisponibles.")}</div>`;
+    return;
+  }
+  if (LY.path !== t.path) return;
+  if (d.lines?.length) {
+    LY.lines = d.lines;
+    body.innerHTML = d.lines.map(([time, text], i) => `<button class="ly-line ${text ? "" : "gap"}" data-t="${time}" data-i="${i}">${esc(text) || "♪"}</button>`).join("");
+    syncLyrics(true);
+  } else if (d.plain) {
+    body.className = "ly-body plain";
+    body.textContent = d.plain;
+  } else {
+    body.innerHTML = `<div class="ly-empty">Pas de paroles enregistrées pour ce titre.<br><button class="btn ghost" id="ly-fetch">${ico("search")} Chercher les paroles</button></div>`;
+  }
+}
+function syncLyrics(force = false) {
+  const t = audio.currentTime + 0.25;
+  let i = LY.lines.findIndex(([time]) => time > t) - 1;
+  if (i === -2) i = LY.lines.length - 1;
+  if (i === LY.idx && !force) return;
+  LY.idx = i;
+  $$(".ly-line").forEach((el, k) => { el.classList.toggle("now", k === i); el.classList.toggle("past", k < i); });
+  const cur = $(`.ly-line[data-i="${Math.max(i, 0)}"]`), body = $("#ly-body");
+  if (cur) body.scrollTo({ top: cur.offsetTop - body.clientHeight * 0.35, behavior: force ? "auto" : "smooth" });
+}
+$("#p-lyrics").onclick = () => toggleLyrics();
+$("#ly-close").onclick = () => toggleLyrics(false);
+$("#ly-body").addEventListener("click", (e) => {
+  const line = e.target.closest(".ly-line");
+  if (line && audio.src) { audio.currentTime = +line.dataset.t; play(); }
+  if (e.target.closest("#ly-fetch")) loadLyrics(true);
+});
+
+/* ───────────── yt-dlp updates & restart ───────────── */
+let updTimer;
+async function loadUpdate(action) {
+  let st;
+  try {
+    st = action ? await api(`/api/update/${action}`, { method: "POST" }) : await api("/api/update");
+  } catch (err) { return; }
+  renderUpdate(st);
+  clearTimeout(updTimer);
+  if (st.installing) updTimer = setTimeout(() => loadUpdate(), 1500);
+}
+function renderUpdate(st) {
+  const pill = $("#ub-pill"), acts = $("#ub-actions");
+  $("#ub-version").textContent = `Version ${st.current}${st.latest ? ` · dernière : ${st.latest}` : ""}`;
+  let cls = "", label = "", buttons = "";
+  if (st.installing) { cls = "new"; label = "Installation…"; }
+  else if (st.restart_required) { cls = "new"; label = `${st.installed} prête`; buttons = `<button class="btn primary" data-u="restart">${ico("power")} Redémarrer Moonjor</button>`; }
+  else if (st.update_available) { cls = "new"; label = "Mise à jour dispo"; buttons = `<button class="btn primary" data-u="install">${ico("download")} Mettre à jour</button>`; }
+  else if (st.error) { cls = "warn"; label = "Hors ligne"; buttons = `<button class="btn ghost" data-u="check">${ico("retry")} Réessayer</button>`; }
+  else if (st.latest) { cls = "ok"; label = "À jour"; buttons = `<button class="btn ghost" data-u="check">${ico("retry")} Vérifier</button>`; }
+  else { label = "…"; }
+  pill.className = `pill-status ${cls}`;
+  pill.textContent = label;
+  acts.innerHTML = buttons + (st.error ? `<small style="color:var(--warn);flex-basis:100%">${esc(st.error)}</small>` : "");
+  const chip = $("#update-chip");
+  chip.hidden = !(st.update_available || st.restart_required);
+  chip.querySelector("span").textContent = st.restart_required ? "Redémarrer pour la mise à jour" : "Mise à jour dispo";
+}
+$("#ub-actions").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-u]"); if (!b) return;
+  if (b.dataset.u === "restart") return restartApp();
+  b.disabled = true;
+  loadUpdate(b.dataset.u);
+  if (b.dataset.u === "install") setTimeout(() => loadUpdate(), 400);
+});
+$("#update-chip").onclick = () => go("settings");
+async function restartApp() {
+  document.body.insertAdjacentHTML("beforeend", `<div class="restart-veil"><div><i class="spin"></i>Redémarrage de Moonjor…</div></div>`);
+  try { await api("/api/restart", { method: "POST" }); } catch {}
+  await new Promise((r) => setTimeout(r, 1500));
+  for (let i = 0; i < 60; i++) {
+    try { await api("/api/status"); location.reload(); return; } catch { await new Promise((r) => setTimeout(r, 500)); }
+  }
+}
+
+/* ───────────── Chrome extension & window focus ───────────── */
+api("/api/extension").then((d) => { $("#ext-path").value = d.path; }).catch(() => {});
+$("#ext-open").onclick = () => api("/api/extension/open", { method: "POST" }).catch((err) => toast("Impossible d'ouvrir", err.message, "bad"));
+$("#ext-path").onclick = (e) => e.target.select();
+const reportFocus = () => api("/api/ui-state", { method: "POST", body: { focused: document.hasFocus() && !document.hidden } }).catch(() => {});
+["focus", "blur"].forEach((ev) => window.addEventListener(ev, reportFocus));
+document.addEventListener("visibilitychange", reportFocus);
+setInterval(reportFocus, 20000);
+
 /* ───────────── Boot ───────────── */
+
 (async function boot() {
   hydrateIcons();
   renderHomeEmpty();
@@ -897,6 +1014,9 @@ window.addEventListener("drop", (e) => {
   renderFormatBar();
   fillSettings();
   connectEvents();
+  reportFocus();
+  loadUpdate();
+  setTimeout(() => loadUpdate(), 8000);   // the background check runs a few seconds after start
   if (document.fonts) document.fonts.ready.then(movePill);
 })();
 $(".brand").style.cursor = "pointer";
