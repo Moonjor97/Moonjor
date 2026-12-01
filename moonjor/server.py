@@ -230,9 +230,36 @@ def api_enqueue_url():
         return err(core.friendly_error(e), 502)
 
 
+EXT_STATE = {"guide": False, "seen": 0.0, "version": None}
+
+
 @app.get("/api/extension")
 def api_extension():
-    return jsonify({"path": str(EXTENSION_DIR), "exists": EXTENSION_DIR.is_dir()})
+    guide, EXT_STATE["guide"] = EXT_STATE["guide"], False   # the install guide is shown once
+    return jsonify({"path": str(EXTENSION_DIR), "exists": EXTENSION_DIR.is_dir(), "show_guide": guide,
+                    "connected": time.time() - EXT_STATE["seen"] < 120, "version": EXT_STATE["version"]})
+
+
+@app.post("/api/extension/hello")
+def api_extension_hello():
+    """Called by the Chrome extension so the app can show that it is installed."""
+    EXT_STATE["seen"] = time.time()
+    EXT_STATE["version"] = str((request.json or {}).get("version") or "")[:20]
+    return jsonify(ok=True)
+
+
+@app.post("/api/extension/guide")
+def api_extension_guide():
+    EXT_STATE["guide"] = True
+    return jsonify(ok=True)
+
+
+@app.post("/api/extension/browser")
+def api_extension_browser():
+    from . import browser_ext
+    if not browser_ext.open_extensions_page():
+        return err("Chrome introuvable : ouvre-le et tape chrome://extensions", 404)
+    return jsonify(ok=True)
 
 
 @app.post("/api/extension/open")

@@ -75,6 +75,7 @@ def main():
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--browser", action="store_true", help="ouvrir dans le navigateur au lieu d'une fenêtre")
     ap.add_argument("--headless", action="store_true", help="ne rien ouvrir (serveur seul)")
+    ap.add_argument("--setup-extension", action="store_true", help="assistant d'installation de l'extension Chrome")
     args, extra = ap.parse_known_args()
     link_url = parse_protocol(extra + sys.argv[1:])
     restarted = os.environ.pop("MOONJOR_RESTARTED", None) == "1"
@@ -83,7 +84,11 @@ def main():
     if not restarted and (inst := running_instance(args.port)):
         if link_url:
             post(args.port, "/api/enqueue-url", {"url": link_url, "options": {}})
-        if not args.headless and not link_url:
+        if args.setup_extension:
+            from moonjor import browser_ext
+            browser_ext.open_helpers()
+            post(args.port, "/api/extension/guide", {})
+        elif not args.headless and not link_url:
             webbrowser.open(f"http://127.0.0.1:{args.port}")
         return
 
@@ -107,6 +112,10 @@ def main():
     updater.auto_update_in_background(core.get_settings().get("auto_update", True))
     if link_url:
         threading.Timer(1.5, lambda: core.enqueue_url(link_url, {})).start()
+    if args.setup_extension:
+        from moonjor import browser_ext, server as srv
+        srv.EXT_STATE["guide"] = True
+        threading.Timer(2.0, browser_ext.open_helpers).start()
 
     print(f"\n  🌙 Moonjor est lancé → {url}\n  (Ctrl+C pour quitter)\n")
     if args.headless:

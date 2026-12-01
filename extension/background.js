@@ -16,7 +16,12 @@ async function findServer() {
   if (cachedPort) { const d = await ping(cachedPort); if (d) return { port: cachedPort, status: d }; }
   for (const port of PORTS) {
     const d = await ping(port);
-    if (d) { cachedPort = port; return { port, status: d }; }
+    if (d) {
+      cachedPort = port;
+      fetch(`http://127.0.0.1:${port}/api/extension/hello`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version: chrome.runtime.getManifest().version }) }).catch(() => {});
+      return { port, status: d };
+    }
   }
   cachedPort = null;
   return null;
@@ -64,7 +69,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
 });
 
 // Right-click menu on YouTube links and pages
+chrome.runtime.onStartup.addListener(() => { findServer(); });
 chrome.runtime.onInstalled.addListener(() => {
+  findServer();  // lets Moonjor show "extension connected" right after installation
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: "moonjor-link", title: "Télécharger avec Moonjor", contexts: ["link"], targetUrlPatterns: VIDEO_PATTERNS });
     chrome.contextMenus.create({ id: "moonjor-page", title: "Télécharger cette vidéo avec Moonjor", contexts: ["page", "video"], documentUrlPatterns: VIDEO_PATTERNS });

@@ -985,7 +985,56 @@ async function restartApp() {
 }
 
 /* ───────────── Chrome extension & window focus ───────────── */
-api("/api/extension").then((d) => { $("#ext-path").value = d.path; }).catch(() => {});
+/* Extension: Chrome forbids silent installs, so a guide walks through the 3 clicks
+   and turns green as soon as the extension says hello to the app. */
+let extPoll;
+function setExtStatus(d) {
+  const st = $("#ext-status");
+  st.classList.toggle("on", !!d.connected);
+  st.textContent = d.connected ? `Extension connectée${d.version ? ` (v${d.version})` : ""}` : "Extension non détectée";
+}
+async function refreshExt() {
+  try { const d = await api("/api/extension"); $("#ext-path").value = d.path; setExtStatus(d); return d; } catch { return {}; }
+}
+function openExtGuide() {
+  const path = $("#ext-path").value;
+  const c = openModal(`
+    <div class="guide-head"><div class="gi">${ico("puzzle")}</div><div><h4>Ajouter l'extension Chrome</h4></div></div>
+    <p>Chrome n'autorise aucun logiciel à installer une extension tout seul (protection anti-virus). Trois clics suffisent :</p>
+    <div class="gsteps">
+      <div class="gstep"><div><b>Ouvre la page des extensions</b><small>Ou tape <code>chrome://extensions</code> dans Chrome.</small>
+        <div class="row"><button class="btn primary" data-g="browser">${ico("external")} Ouvrir dans Chrome</button></div></div></div>
+      <div class="gstep"><div><b>Active le « Mode développeur »</b><small>L'interrupteur se trouve en haut à droite de la page.</small></div></div>
+      <div class="gstep"><div><b>Glisse le dossier de l'extension dans la page</b><small>Ou clique sur « Charger l'extension non empaquetée » et colle ce chemin dans la barre d'adresse de la fenêtre :</small>
+        <div class="row"><input class="input" id="g-path" readonly value="${esc(path)}"><button class="btn ghost" data-g="copy">Copier</button><button class="btn ghost" data-g="folder">${ico("folder")} Ouvrir le dossier</button></div></div></div>
+    </div>
+    <div class="gwait" id="g-wait"><i class="spin"></i>En attente de l'extension…</div>
+    <div class="actions" style="justify-content:flex-end;margin-top:16px"><button class="btn ghost" data-g="close">Fermer</button></div>`, "guide");
+  c.onclick = async (e) => {
+    const g = e.target.closest("[data-g]")?.dataset.g; if (!g) return;
+    if (g === "browser") api("/api/extension/browser", { method: "POST" }).catch((err) => toast("Chrome introuvable", err.message, "bad"));
+    if (g === "folder") api("/api/extension/open", { method: "POST" }).catch((err) => toast("Impossible d'ouvrir", err.message, "bad"));
+    if (g === "copy") {
+      const inp = $("#g-path"); inp.select();
+      try { await navigator.clipboard.writeText(inp.value); } catch { document.execCommand("copy"); }
+      toast("Chemin copié", "Colle-le dans la fenêtre de Chrome", "ok");
+    }
+    if (g === "close") { clearInterval(extPoll); closeModal(); }
+  };
+  clearInterval(extPoll);
+  extPoll = setInterval(async () => {
+    if ($("#modal").hidden) return clearInterval(extPoll);
+    const d = await refreshExt();
+    if (d.connected) {
+      clearInterval(extPoll);
+      const w = $("#g-wait");
+      if (w) { w.className = "gwait ok"; w.innerHTML = `${ico("check")} Extension connectée ! Ouvre une vidéo YouTube : le bouton « Télécharger » apparaît sous le lecteur.`; }
+    }
+  }, 2000);
+}
+$("#ext-guide").onclick = openExtGuide;
+refreshExt().then((d) => { if (d.show_guide || location.hash === "#extension") { go("settings"); openExtGuide(); } });
+setInterval(refreshExt, 60000);
 $("#ext-open").onclick = () => api("/api/extension/open", { method: "POST" }).catch((err) => toast("Impossible d'ouvrir", err.message, "bad"));
 $("#ext-path").onclick = (e) => e.target.select();
 const reportFocus = () => api("/api/ui-state", { method: "POST", body: { focused: document.hasFocus() && !document.hidden } }).catch(() => {});

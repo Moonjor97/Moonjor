@@ -1,7 +1,7 @@
 ; Moonjor — installateur Windows (Inno Setup 6)
 ; Compilé par GitHub Actions : iscc /DAppVersion=1.1.0 packaging\installer.iss
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.1.1"
 #endif
 
 [Setup]
@@ -50,5 +50,10 @@ Root: HKCU; Subkey: "Software\Classes\moonjor"; ValueType: string; ValueName: "U
 Root: HKCU; Subkey: "Software\Classes\moonjor\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Moonjor.exe,0"
 Root: HKCU; Subkey: "Software\Classes\moonjor\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Moonjor.exe"" ""%1"""
 
+[CustomMessages]
+french.SetupExtension=Ajouter l'extension Chrome « Télécharger avec Moonjor » (assistant)
+english.SetupExtension=Add the "Download with Moonjor" Chrome extension (guided)
+
 [Run]
-Filename: "{app}\Moonjor.exe"; Description: "{cm:LaunchProgram,Moonjor}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Moonjor.exe"; Parameters: "--setup-extension"; Description: "{cm:SetupExtension}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Moonjor.exe"; Description: "{cm:LaunchProgram,Moonjor}"; Flags: nowait postinstall skipifsilent unchecked

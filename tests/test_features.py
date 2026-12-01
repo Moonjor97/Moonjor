@@ -235,3 +235,24 @@ def test_rejects_non_json_posts(client):
 def test_extension_endpoint(client):
     d = client.get("/api/extension").get_json()
     assert d["path"].endswith("extension")
+
+
+def test_mix_playlist_uses_watch_url(client, outdir, monkeypatch):
+    seen = []
+    monkeypatch.setattr(core, "get_info", lambda u: seen.append(u) or {"title": "Mix", "entries": []})
+    mix = "https://www.youtube.com/watch?v=8LRg0PsPHxo&list=RD8LRg0PsPHxo&start_radio=1"
+    client.post("/api/enqueue-url", json={"url": mix, "options": {"whole_playlist": True}})
+    client.post("/api/enqueue-url", json={"url": "https://www.youtube.com/playlist?list=PLabc"})
+    assert seen == [mix, "https://www.youtube.com/playlist?list=PLabc"]
+
+
+def test_extension_hello_and_guide(client):
+    from moonjor import server
+    server.EXT_STATE.update(seen=0.0, version=None, guide=False)
+    assert client.get("/api/extension").get_json()["connected"] is False
+    client.post("/api/extension/hello", json={"version": "1.1.0"})
+    d = client.get("/api/extension").get_json()
+    assert d["connected"] is True and d["version"] == "1.1.0" and d["show_guide"] is False
+    client.post("/api/extension/guide")
+    assert client.get("/api/extension").get_json()["show_guide"] is True
+    assert client.get("/api/extension").get_json()["show_guide"] is False   # shown once

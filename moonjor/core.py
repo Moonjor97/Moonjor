@@ -646,7 +646,10 @@ def enqueue_url(url: str, opts: dict, meta: dict | None = None) -> dict:
     whole = m and ("/playlist" in url or opts.pop("whole_playlist", False))
     opts.pop("whole_playlist", None)
     if whole:
-        info = get_info(f"https://www.youtube.com/playlist?list={m.group(1)}")
+        list_id = m.group(1)
+        # Mixes/radios (RD…) can't be opened as /playlist pages: use the watch URL that carries them
+        target = url if list_id.startswith("RD") and "v=" in url else f"https://www.youtube.com/playlist?list={list_id}"
+        info = get_info(target)
         ids = [queue.add(e["url"], {**opts, "playlist_title": info["title"]}, e).id for e in info["entries"] if e.get("url")]
         return {"jobs": ids, "playlist": info["title"], "count": len(ids)}
     return {"jobs": [queue.add(url, opts, meta or {}).id], "count": 1}

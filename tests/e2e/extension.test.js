@@ -102,6 +102,19 @@ h1{font-size:20px;margin:12px 0}#top-row{display:flex;align-items:center;justify
     await pop.close();
   });
 
+  await step("Moonjor détecte l'extension (assistant ✅)", async () => {
+    const d = await fetch(`${APP}/api/extension`).then((r) => r.json());
+    assert.equal(d.connected, true);
+    assert.equal(d.version, "1.1.0");
+    const app = await ctx.newPage();
+    await app.goto(`${APP}/#extension`);
+    await app.waitForSelector(".modal-card.guide");
+    await app.waitForSelector(".gwait.ok", { timeout: 8000 });
+    assert.match(await app.locator("#ext-status").innerText(), /connectée/);
+    if (SHOTS) await app.screenshot({ path: `${SHOTS}/ext-guide.png` });
+    await app.close();
+  });
+
   await step("le service worker parle à l'app (statut + port)", async () => {
     const st = await sw.evaluate(async () => {
       const r = await fetch("http://127.0.0.1:8765/api/status"); return r.json();
