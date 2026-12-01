@@ -105,7 +105,7 @@ h1{font-size:20px;margin:12px 0}#top-row{display:flex;align-items:center;justify
   await step("Moonjor détecte l'extension (assistant ✅)", async () => {
     const d = await fetch(`${APP}/api/extension`).then((r) => r.json());
     assert.equal(d.connected, true);
-    assert.equal(d.version, "1.1.0");
+    assert.equal(d.version, "1.2.0");
     const app = await ctx.newPage();
     await app.goto(`${APP}/#extension`);
     await app.waitForSelector(".modal-card.guide");

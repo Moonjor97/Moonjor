@@ -34,7 +34,7 @@ jobs:
       - name: Dépendances
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt winotify pywebview pyinstaller pillow pytest
+          pip install -r requirements.txt winotify pywebview pystray pyinstaller pillow pytest
 
       - name: FFmpeg + Deno
         run: python packaging/fetch_tools.py build/bin

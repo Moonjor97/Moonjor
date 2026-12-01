@@ -117,6 +117,51 @@ def main():
         jid = api(port, "/api/download", {"items": [{"url": url}], "options": {"format": "flac"}})["jobs"][0]
         check(wait_job(port, jid)["status"] == "done", "FLAC conversion")
 
+        if sys.platform == "win32":
+            import winreg
+            run_key = r"Software\Microsoft\Windows\CurrentVersion\Run"
+            d = api(port, "/api/settings", {"autostart": True})
+            check(d["autostart"] is True, "« Démarrer avec Windows » activé depuis l'app")
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, run_key) as k:
+                val = winreg.QueryValueEx(k, "Moonjor")[0]
+            check(str(exe).lower() in val.lower() and val.endswith("--minimized"), f"entrée de démarrage écrite ({val})")
+            check(api(port, "/api/status")["desktop"]["autostart"] is True, "l'app relit l'état du registre")
+            api(port, "/api/settings", {"autostart": False})
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, run_key) as k:
+                    winreg.QueryValueEx(k, "Moonjor")
+                gone = False
+            except OSError:
+                gone = True
+            check(gone, "entrée de démarrage retirée")
+
+            # Start like Windows does at logon: hidden window + tray icon, then quit cleanly
+            port2 = free_port()
+            mini = subprocess.Popen([str(exe), "--minimized", "--port", str(port2)],
+                                    env={**env, "MOONJOR_HOME": str(home) + "-mini"})
+            st2 = None
+            for _ in range(120):
+                try:
+                    st2 = api(port2, "/api/status", timeout=2)
+                    break
+                except Exception:
+                    time.sleep(0.5)
+            check(st2 is not None, "démarrage discret (--minimized)")
+            for _ in range(20):
+                if api(port2, "/api/status")["desktop"]["tray"]:
+                    break
+                time.sleep(0.5)
+            check(api(port2, "/api/status")["desktop"]["tray"] is True, "icône dans la zone de notification")
+            check(api(port2, "/api/window/show", {}).get("shown") is True, "la fenêtre se rouvre à la demande")
+            api(port2, "/api/app/quit", {})
+            try:
+                mini.wait(20)
+                quit_ok = True
+            except subprocess.TimeoutExpired:
+                mini.kill()
+                quit_ok = False
+            check(quit_ok, "« Quitter » ferme complètement Moonjor")
+
         upd = api(port, "/api/update")
         check("current" in upd, f"updater reachable (mode {upd.get('mode')})")
         ext = api(port, "/api/extension")

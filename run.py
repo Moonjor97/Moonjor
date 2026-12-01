@@ -76,20 +76,26 @@ def main():
     ap.add_argument("--browser", action="store_true", help="ouvrir dans le navigateur au lieu d'une fenêtre")
     ap.add_argument("--headless", action="store_true", help="ne rien ouvrir (serveur seul)")
     ap.add_argument("--setup-extension", action="store_true", help="assistant d'installation de l'extension Chrome")
+    ap.add_argument("--minimized", action="store_true", help="démarrer dans la zone de notification (démarrage avec Windows)")
     args, extra = ap.parse_known_args()
     link_url = parse_protocol(extra + sys.argv[1:])
     restarted = os.environ.pop("MOONJOR_RESTARTED", None) == "1"
 
-    # Single instance: hand the link to the running Moonjor and quit.
-    if not restarted and (inst := running_instance(args.port)):
+    # Single instance: hand over to the running Moonjor (link, guide, show its window) and quit.
+    if not restarted and running_instance(args.port):
         if link_url:
             post(args.port, "/api/enqueue-url", {"url": link_url, "options": {}})
         if args.setup_extension:
             from moonjor import browser_ext
             browser_ext.open_helpers()
             post(args.port, "/api/extension/guide", {})
-        elif not args.headless and not link_url:
-            webbrowser.open(f"http://127.0.0.1:{args.port}")
+        if not args.headless and not args.minimized:
+            try:
+                shown = post(args.port, "/api/window/show", {}).get("shown")
+            except Exception:
+                shown = False
+            if not shown and not link_url:
+                webbrowser.open(f"http://127.0.0.1:{args.port}")
         return
 
     port = args.port
@@ -103,7 +109,7 @@ def main():
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
 
-    from moonjor import __version__, app_update, core, diagnostics, notify, updater
+    from moonjor import __version__, app_update, core, desktop, diagnostics, notify, updater
     diagnostics.setup_logging()
     diagnostics.log.info("Moonjor %s démarre (port %s)", __version__, port)
     from moonjor.server import app
@@ -127,22 +133,79 @@ def main():
         return
     server = threading.Thread(target=serve, daemon=True)
     server.start()
+
+    window = None
+    state = {"quitting": False, "hinted": False}
+
+    def open_app():
+        if window is not None:
+            window.show()
+            try:
+                window.restore()
+            except Exception:
+                pass
+        else:
+            webbrowser.open(url)
+
+    def quit_app():
+        state["quitting"] = True
+        desktop.stop_tray()
+        if window is not None:
+            try:
+                window.destroy()
+                return
+            except Exception:
+                pass
+        os._exit(0)
+
+    desktop.hooks.update(show=open_app, quit=quit_app)
+    tray = desktop.start_tray(open_app, lambda: desktop.open_path(core.get_settings()["output_dir"]), quit_app)
+
+    def tray_status():  # tooltip shows what is going on
+        while desktop.tray_state["running"]:
+            active = sum(j["status"] in ("queued", "downloading", "processing") for j in core.queue.snapshot())
+            desktop.set_tray_title(f"Moonjor · {active} téléchargement{'s' if active > 1 else ''} en cours" if active else "Moonjor")
+            time.sleep(3)
+    if tray:
+        threading.Thread(target=tray_status, daemon=True).start()
+
     if not args.browser:
         try:
             import webview  # pywebview (optionnel)
-            webview.create_window("Moonjor", url, width=1320, height=860, min_size=(900, 620),
-                                  background_color="#07060b")
+            try:
+                webview.settings["ALLOW_DOWNLOADS"] = True   # "Enregistrer une copie…" in the library
+            except Exception:
+                pass
+            window = webview.create_window("Moonjor", url, width=1320, height=860, min_size=(900, 620),
+                                           background_color="#07060b", hidden=bool(args.minimized and tray))
+
+            def on_closing():
+                """Closing the window keeps Moonjor in the tray (downloads + Chrome extension keep working)."""
+                if tray and core.get_settings().get("tray", True) and not state["quitting"]:
+                    window.hide()
+                    if not state["hinted"]:
+                        state["hinted"] = True
+                        notify.show("Moonjor continue en arrière-plan",
+                                    "Les téléchargements et l'extension Chrome restent actifs. Clic droit sur l'icône "
+                                    "près de l'horloge → Quitter pour fermer complètement.")
+                    return False
+                return True
+            window.events.closing += on_closing
             webview.start()
+            desktop.stop_tray()
             return
         except Exception as e:  # pywebview absent or WebView2 missing → browser
+            window = None
             print(f"  (fenêtre native indisponible : {e.__class__.__name__}, ouverture du navigateur)")
-    if not restarted:
+    if not restarted and not args.minimized:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     try:
         while server.is_alive():
             server.join(1)
     except KeyboardInterrupt:
         pass
+    desktop.stop_tray()
+
 
 if __name__ == "__main__":
     main()

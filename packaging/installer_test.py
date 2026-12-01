@@ -115,6 +115,10 @@ def main():
     subprocess.run(["taskkill", "/IM", "Moonjor.exe", "/F"], capture_output=True)
     time.sleep(2)
 
+    # The app may have added itself to the startup programs: the uninstaller must remove it
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as k:
+        winreg.SetValueEx(k, "Moonjor", 0, winreg.REG_SZ, f'"{EXE}" --minimized')
+
     r = subprocess.run([str(APP / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], timeout=300)
     for _ in range(60):  # the uninstaller finishes in a child process
         if not EXE.exists():
@@ -122,6 +126,13 @@ def main():
         time.sleep(1)
     check(not EXE.exists(), "uninstalled")
     check(reg_value(r"Software\Classes\moonjor") is None, "moonjor:// protocol removed")
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as k:
+            winreg.QueryValueEx(k, "Moonjor")
+        startup_left = True
+    except OSError:
+        startup_left = False
+    check(not startup_left, "startup entry removed by the uninstaller")
     print("INSTALLER TEST PASSED", flush=True)
 
 

@@ -17,7 +17,7 @@ import time
 
 from werkzeug.exceptions import HTTPException
 
-from . import __version__, app_update, core, diagnostics, lyrics, tags, updater
+from . import __version__, app_update, core, desktop, diagnostics, lyrics, tags, updater
 from .paths import EXTENSION_DIR, FROZEN, STATIC
 
 app = Flask(__name__, static_folder=None)
@@ -76,6 +76,8 @@ def status():
     import yt_dlp
     return jsonify({"app": "moonjor", "version": __version__, "frozen": FROZEN, "ffmpeg": core.ffmpeg_available(), "js_runtime": next(iter(core.js_runtimes()), None),
                     "ytdlp": yt_dlp.version.__version__,
+                    "desktop": {"tray": desktop.tray_state["running"], "autostart_supported": desktop.autostart_supported(),
+                                "autostart": desktop.is_autostart()},
                     "settings": core.get_settings()})
 
 
@@ -159,10 +161,15 @@ def api_events():
 @app.route("/api/settings", methods=["GET", "POST"])
 def api_settings():
     if request.method == "POST":
+        body = dict(request.json or {})
         try:
-            return jsonify(core.update_settings(request.json or {}))
+            if "autostart" in body:   # apply to Windows first, store what really happened
+                body["autostart"] = desktop.set_autostart(core._clean_setting("autostart", body["autostart"]))
+            return jsonify(core.update_settings(body))
         except (ValueError, TypeError) as e:
             return err(str(e) or "Valeur invalide")
+        except OSError as e:
+            return err(f"Registre Windows inaccessible : {e}", 500)
     return jsonify(core.get_settings())
 
 
@@ -449,6 +456,23 @@ def api_report_open():
 def api_log_open():
     log = diagnostics.LOG_FILE
     return _open_in_file_manager(log.parent, log if log.exists() else None)
+
+
+# ── Window (single instance: a second launch brings the window back) ────────
+@app.post("/api/window/show")
+def api_window_show():
+    cb = desktop.hooks.get("show")
+    if not cb:
+        return jsonify(shown=False)
+    cb()
+    return jsonify(shown=True)
+
+
+@app.post("/api/app/quit")
+def api_quit():
+    """Quit Moonjor cleanly (tray icon removed, window closed)."""
+    threading.Timer(0.3, desktop.hooks.get("quit") or (lambda: os._exit(0))).start()
+    return jsonify(ok=True)
 
 
 # ── Moonjor itself (GitHub Releases) ───────────────────────────────────────

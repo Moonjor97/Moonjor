@@ -78,6 +78,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "notifications": True,
     "auto_update": True,
     "onboarded": False,
+    "tray": True,          # closing the window keeps Moonjor in the notification area
+    "autostart": False,    # start with Windows (installed app only)
 }
 
 

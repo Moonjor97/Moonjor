@@ -1,7 +1,7 @@
 ; Moonjor — installateur Windows (Inno Setup 6)
 ; Compilé par GitHub Actions : iscc /DAppVersion=1.1.0 packaging\installer.iss
 #ifndef AppVersion
-  #define AppVersion "1.1.1"
+  #define AppVersion "1.2.0"
 #endif
 
 [Setup]
@@ -64,4 +64,11 @@ Filename: "{app}\Moonjor.exe"; Flags: nowait; Check: ShouldRelaunch
 function ShouldRelaunch: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  { "Démarrer avec Windows" is set by the app itself: remove it with the app }
+  if CurUninstallStep = usPostUninstall then
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Moonjor');
 end;

@@ -2,5 +2,7 @@ yt-dlp[default]>=2025.11.12
 flask>=3.0
 mutagen>=1.47
 winotify>=1.1; sys_platform == "win32"
+pystray>=0.19; sys_platform == "win32"
+pillow>=10; sys_platform == "win32"
 # Optionnel : fenêtre native au lieu du navigateur
 # pywebview>=5.0

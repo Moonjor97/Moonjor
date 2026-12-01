@@ -11,14 +11,14 @@ datas = [(str(ROOT / "moonjor" / "static"), "moonjor/static")]
 datas += collect_data_files("yt_dlp_ejs")          # JavaScript challenge solvers used by yt-dlp
 hiddenimports = collect_submodules("yt_dlp_ejs") + ["mutagen", "moonjor.updater", "moonjor.lyrics", "moonjor.notify"]
 if WINDOWS:
-    hiddenimports += ["winotify"]
+    hiddenimports += ["winotify", "pystray._win32", "PIL.Image"]
 
 a = Analysis(
     [str(ROOT / "run.py")],
     pathex=[str(ROOT)],
     datas=datas,
     hiddenimports=hiddenimports,
-    excludes=["pytest", "matplotlib", "numpy", "PIL"],
+    excludes=["pytest", "matplotlib", "numpy"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

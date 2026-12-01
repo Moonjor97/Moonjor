@@ -1335,6 +1335,10 @@ setInterval(reportFocus, 20000);
   try {
     const st = await api("/api/status");
     S.settings = st.settings;
+    S.desktop = st.desktop || {};
+    $("#sw-tray").hidden = !S.desktop.tray;
+    $("#sw-autostart").hidden = !S.desktop.autostart_supported;
+    if (S.desktop.autostart_supported) S.settings.autostart = !!S.desktop.autostart;   // the registry is the truth
     $("#version").textContent = `yt-dlp ${st.ytdlp}`;
     $("#ffmpeg-state").className = `dot ${st.ffmpeg ? "ok" : "bad"}`;
     $("#ffmpeg-state").title = st.ffmpeg ? "FFmpeg détecté" : "FFmpeg manquant";

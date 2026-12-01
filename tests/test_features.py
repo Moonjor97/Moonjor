@@ -250,9 +250,9 @@ def test_extension_hello_and_guide(client):
     from moonjor import server
     server.EXT_STATE.update(seen=0.0, version=None, guide=False)
     assert client.get("/api/extension").get_json()["connected"] is False
-    client.post("/api/extension/hello", json={"version": "1.1.0"})
+    client.post("/api/extension/hello", json={"version": "1.2.0"})
     d = client.get("/api/extension").get_json()
-    assert d["connected"] is True and d["version"] == "1.1.0" and d["show_guide"] is False
+    assert d["connected"] is True and d["version"] == "1.2.0" and d["show_guide"] is False
     client.post("/api/extension/guide", json={})
     assert client.get("/api/extension").get_json()["show_guide"] is True
     assert client.get("/api/extension").get_json()["show_guide"] is False   # shown once
