@@ -9,7 +9,7 @@ from pathlib import Path
 
 API = "https://lrclib.net/api"
 UA = "Moonjor (open-source music downloader)"
-TIMEOUT = 12
+TIMEOUT = 8
 
 
 def _get(path: str, params: dict):

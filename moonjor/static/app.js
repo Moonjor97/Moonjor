@@ -92,7 +92,9 @@ const guessTags = (title) => {
 
 /* ───────────── API ───────────── */
 async function api(path, { method = "GET", body } = {}) {
-  const r = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const write = method !== "GET";
+  const r = await fetch(path, { method, headers: write ? { "Content-Type": "application/json" } : {},
+    body: write ? JSON.stringify(body ?? {}) : undefined });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || `Erreur ${r.status}`);
   return d;
@@ -647,7 +649,7 @@ async function loadHistory() {
       <div class="jb">
         <a class="icon-btn" href="${esc(x.url)}" target="_blank" rel="noopener" title="Ouvrir sur YouTube">${ico("external")}</a>
         <button class="icon-btn" data-h="again" title="Télécharger à nouveau (${fmtLabel()})">${ico("retry")}</button>
-        ${x.filepath ? `<button class="icon-btn" data-h="play" title="Lire">${ico("play")}</button>` : ""}
+        ${x.filepath && x.exists !== false ? `<button class="icon-btn" data-h="play" title="Lire">${ico("play")}</button>` : `<span class="icon-btn" title="Fichier supprimé ou déplacé" style="opacity:.35">${ico("x")}</span>`}
       </div>
     </div>`).join("");
   box.onclick = (e) => {
@@ -666,9 +668,10 @@ $("#clear-history").onclick = async () => {
 /* ───────────── Settings ───────────── */
 let saveTimer;
 async function saveSettings(patch, silent = true) {
+  const before = { ...S.settings };
   Object.assign(S.settings, patch);
-  try { S.settings = await api("/api/settings", { method: "POST", body: patch }); if (!silent) toast("Réglages enregistrés", "", "ok"); }
-  catch (err) { toast("Réglages non enregistrés", err.message, "bad"); }
+  try { S.settings = await api("/api/settings", { method: "POST", body: patch }); if (!silent) toast("Réglages enregistrés", "", "ok"); return true; }
+  catch (err) { S.settings = before; toast("Réglage refusé", err.message, "bad"); fillSettings(); return false; }
 }
 function fillSettings() {
   const s = S.settings;

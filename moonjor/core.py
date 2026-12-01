@@ -30,8 +30,32 @@ LYRICS_EXT = {".mp3", ".m4a", ".flac", ".opus", ".ogg"}
 MEDIA_EXT = {".mp3", ".m4a", ".flac", ".opus", ".wav", ".ogg", ".mp4", ".webm", ".mkv", ".aac"}
 NO_COVER = {"wav"}  # containers where thumbnail embedding is not supported
 
+def default_music_dir() -> Path:
+    """The user's real Music folder (Windows may move it, e.g. into OneDrive)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            from uuid import UUID
+            folder_id = UUID("{4BD8D571-6D19-48D3-BE97-422220080E43}")  # FOLDERID_Music
+
+            class GUID(ctypes.Structure):
+                _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD), ("Data4", wintypes.BYTE * 8)]
+            g = GUID(folder_id.fields[0], folder_id.fields[1], folder_id.fields[2],
+                     (wintypes.BYTE * 8).from_buffer_copy(folder_id.bytes[8:]))
+            out = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(out)) == 0:
+                path = out.value
+                ctypes.windll.ole32.CoTaskMemFree(out)
+                if path:
+                    return Path(path)
+        except Exception:
+            pass
+    return Path.home() / "Music"
+
+
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "output_dir": str(Path.home() / "Music" / "Moonjor"),
+    "output_dir": str(default_music_dir() / "Moonjor"),
     "filename_template": "%(artist,uploader)s - %(track,title)s",
     "format": "mp3",
     "quality": "320",          # kbps for audio, max height for video
@@ -65,15 +89,27 @@ class JsonStore:
         self.data = default
         if path.exists():
             try:
-                self.data = json.loads(path.read_text("utf-8"))
-            except Exception:
-                pass
+                data = json.loads(path.read_text("utf-8"))
+                if isinstance(data, type(default)):
+                    self.data = data
+            except Exception:  # corrupted file: keep a copy and start fresh
+                try:
+                    path.replace(path.with_suffix(".corrupt.json"))
+                except OSError:
+                    pass
 
     def save(self):
+        """Atomic write; never raises (a locked file must not fail a finished download)."""
         with self.lock:
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), "utf-8")
-            tmp.replace(self.path)
+            for attempt in range(5):
+                try:
+                    tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), "utf-8")
+                    tmp.replace(self.path)
+                    return True
+                except OSError:  # antivirus / indexer briefly locking the file on Windows
+                    time.sleep(0.1 * (attempt + 1))
+            return False
 
 
 settings_store = JsonStore(SETTINGS_FILE, {})
@@ -85,10 +121,48 @@ def get_settings() -> dict:
     return dict(settings_store.data)
 
 
+BROWSERS = {"", "chrome", "chromium", "firefox", "edge", "brave", "opera", "vivaldi", "safari", "whale"}
+
+
+def _clean_setting(key: str, value):
+    """Coerce a value to the type of its default; raise ValueError when it makes no sense."""
+    default = DEFAULT_SETTINGS[key]
+    if isinstance(default, bool):
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "on")
+        return bool(value)
+    if isinstance(default, int):
+        return max(1, min(8, int(value)))
+    value = str(value if value is not None else "").strip()
+    if key == "output_dir":
+        if not value:
+            raise ValueError("Le dossier de destination ne peut pas être vide")
+        p = Path(os.path.expanduser(value))
+        if not p.is_absolute():
+            raise ValueError("Indique un chemin complet, par exemple C:\\Users\\toi\\Music\\Moonjor")
+        if p == Path(p.anchor):
+            raise ValueError("Choisis un dossier, pas la racine d'un disque")
+    elif key == "filename_template":
+        if not value:
+            return DEFAULT_SETTINGS[key]
+        parts = re.split(r"[\\/]", value)
+        if ".." in parts or Path(value).is_absolute() or re.match(r"^[A-Za-z]:", value):
+            raise ValueError("Le modèle de nom ne peut pas sortir du dossier de destination")
+    elif key == "cookies_browser" and value.lower() not in BROWSERS:
+        raise ValueError("Navigateur non pris en charge")
+    elif key == "rate_limit" and value and not re.fullmatch(r"\d+(\.\d+)?\s*[KMG]?i?B?", value, re.I):
+        raise ValueError("Limite de débit invalide (exemples : 500K, 2M)")
+    elif key == "format" and value not in AUDIO_FORMATS | VIDEO_FORMATS:
+        raise ValueError("Format inconnu")
+    return value.lower() if key == "cookies_browser" else value
+
+
 def update_settings(patch: dict) -> dict:
-    for k, v in patch.items():
+    clean = {}
+    for k, v in (patch or {}).items():
         if k in DEFAULT_SETTINGS:
-            settings_store.data[k] = v
+            clean[k] = _clean_setting(k, v)   # ValueError → the API answers 400 with the message
+    settings_store.data.update(clean)
     settings_store.save()
     queue.resize(int(settings_store.data.get("concurrency", 3)))
     return get_settings()
@@ -162,7 +236,8 @@ def search(query: str, limit: int = 24, music: bool = False) -> list[dict]:
     opts = {**_ydl_base(), "extract_flat": True, "skip_download": True}
     target = f"ytsearch{limit}:{query}"
     if music:
-        target = f"https://music.youtube.com/search?q={query}#songs"
+        from urllib.parse import quote
+        target = f"https://music.youtube.com/search?q={quote(query)}#songs"
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(target, download=False)
     return [slim(e) for e in (info.get("entries") or []) if e and e.get("id")][:limit]
@@ -199,10 +274,23 @@ def get_info(url: str) -> dict:
 
 
 FRIENDLY_ERRORS = [
-    ("confirm you’re not a bot", "YouTube demande une vérification anti-robot. Active « Cookies du navigateur » dans Réglages (en étant connecté à YouTube)."),
-    ("confirm you're not a bot", "YouTube demande une vérification anti-robot. Active « Cookies du navigateur » dans Réglages (en étant connecté à YouTube)."),
+    ("confirm you’re not a bot", "YouTube demande une vérification anti-robot. Dans Réglages → Cookies du navigateur, choisis Firefox (connecté à YouTube). Changer de réseau (Wi-Fi/4G) aide aussi."),
+    ("confirm you're not a bot", "YouTube demande une vérification anti-robot. Dans Réglages → Cookies du navigateur, choisis Firefox (connecté à YouTube). Changer de réseau (Wi-Fi/4G) aide aussi."),
     ("Sign in to confirm your age", "Vidéo soumise à une limite d'âge : active « Cookies du navigateur » dans Réglages."),
+    ("Could not copy Chrome cookie database", "Impossible de lire les cookies de Chrome pendant qu'il est ouvert. Ferme Chrome, ou choisis Firefox dans Réglages → Cookies du navigateur."),
+    ("Failed to decrypt with DPAPI", "Chrome/Edge chiffrent désormais leurs cookies et yt-dlp ne peut pas les lire. Choisis Firefox dans Réglages → Cookies du navigateur."),
+    ("App-Bound", "Chrome/Edge chiffrent désormais leurs cookies et yt-dlp ne peut pas les lire. Choisis Firefox dans Réglages → Cookies du navigateur."),
+    ("could not find firefox cookies", "Profil Firefox introuvable : installe Firefox et connecte-toi à YouTube, ou désactive les cookies."),
+    ("could not find chrome cookies", "Cookies de Chrome introuvables : désactive l'option ou choisis un autre navigateur."),
     ("Private video", "Cette vidéo est privée."),
+    ("This video is unavailable", "Vidéo indisponible (supprimée ou bloquée dans ton pays)."),
+    ("not available in your country", "Cette vidéo n'est pas disponible dans ton pays."),
+    ("Premieres in", "Cette vidéo n'est pas encore sortie (première programmée)."),
+    ("This live event will begin", "Ce direct n'a pas encore commencé."),
+    ("is not a valid URL", "Ce lien n'est pas valide."),
+    ("Unsupported URL", "Ce site ou ce lien n'est pas pris en charge."),
+    ("No space left on device", "Disque plein : libère de la place ou change de dossier de destination."),
+    ("Permission denied", "Accès refusé au dossier de destination : choisis un autre dossier dans Réglages."),
     ("Video unavailable", "Vidéo indisponible (supprimée ou bloquée dans ton pays)."),
     ("members-only", "Vidéo réservée aux membres de la chaîne : active « Cookies du navigateur »."),
     ("ffmpeg not found", "FFmpeg est introuvable : installe-le pour convertir l'audio."),
@@ -661,8 +749,9 @@ def add_history(job: Job):
         "thumbnail": job.thumbnail, "duration": job.duration, "filepath": job.filepath,
         "format": job.opts.get("format"), "date": time.time(),
     }
-    history_store.data.insert(0, item)
-    del history_store.data[1000:]
+    with history_store.lock:
+        history_store.data.insert(0, item)
+        del history_store.data[1000:]
     history_store.save()
 
 
@@ -670,10 +759,10 @@ def library() -> list[dict]:
     root = Path(os.path.expanduser(get_settings()["output_dir"]))
     if not root.exists():
         return []
-    by_path = {h.get("filepath"): h for h in history_store.data if h.get("filepath")}
+    by_path = {h.get("filepath"): h for h in list(history_store.data) if h.get("filepath")}
     out = []
-    for p in root.rglob("*"):
-        if p.is_file() and p.suffix.lower() in MEDIA_EXT and ".moonjor-tmp" not in p.parts:
+    for p in _walk_media(root):
+        if True:
             st = p.stat()
             h = by_path.get(str(p), {})
             name = p.stem
@@ -688,6 +777,22 @@ def library() -> list[dict]:
             })
     out.sort(key=lambda x: x["mtime"], reverse=True)
     return out
+
+
+LIBRARY_LIMIT = 20000
+
+
+def _walk_media(root: Path):
+    """Media files under root, skipping hidden/temp folders, at most LIBRARY_LIMIT files."""
+    count = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not d.startswith((".", "$")) and d not in ("System Volume Information",)]
+        for name in filenames:
+            if os.path.splitext(name)[1].lower() in MEDIA_EXT:
+                yield Path(dirpath) / name
+                count += 1
+                if count >= LIBRARY_LIMIT:
+                    return
 
 
 def safe_library_path(path: str) -> Path | None:

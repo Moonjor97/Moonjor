@@ -358,7 +358,7 @@ kbd { font: 600 11px var(--font); padding: 3px 7px; border-radius: 6px; backgrou
 
 /* ── Library ── */
 .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 18px; }
-.lt { position: relative; cursor: pointer; animation: rise .45s var(--ease) both; }
+.lt { position: relative; cursor: pointer; animation: rise .45s var(--ease) both; content-visibility: auto; contain-intrinsic-size: 178px 230px; }
 .lt .cov { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--panel-2); box-shadow: 0 14px 30px -18px rgba(0,0,0,.9); }
 .lt .cov img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; transition: transform .6s var(--ease); }
 .lt:hover .cov img { transform: scale(1.05); }

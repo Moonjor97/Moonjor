@@ -23,10 +23,24 @@ ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
 @app.before_request
 def only_local():
-    """Refuse requests addressed to another host name (DNS-rebinding protection)."""
+    """Only this computer may drive Moonjor.
+
+    - Host must be 127.0.0.1/localhost (DNS-rebinding protection).
+    - A web page from another site must not be able to trigger actions: cross-site requests
+      carry an Origin header (refused unless it is Moonjor itself or a browser extension), and
+      every state-changing request must be JSON, which browsers cannot send cross-site without a
+      CORS pre-flight that Moonjor never approves."""
     host = (request.host or "").rsplit(":", 1)[0].strip("[]")
     if host not in ALLOWED_HOSTS:
         abort(403)
+    origin = request.headers.get("Origin")
+    if origin and origin != "null":
+        o_host = origin.split("://", 1)[-1].split("/", 1)[0].rsplit(":", 1)[0]
+        if not (origin.startswith(("chrome-extension://", "moz-extension://", "extension://"))
+                or (origin.startswith("http://") and o_host in ALLOWED_HOSTS)):
+            abort(403)
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and not request.is_json:
+        return err("Requête refusée : JSON attendu", 415)
 
 
 def err(msg: str, code: int = 400):
@@ -57,7 +71,11 @@ def api_search():
     if not q:
         return jsonify([])
     try:
-        return jsonify(core.search(q, int(request.args.get("limit", 24))))
+        limit = max(1, min(50, int(request.args.get("limit", 24))))
+    except ValueError:
+        limit = 24
+    try:
+        return jsonify(core.search(q, limit))
     except Exception as e:  # noqa: BLE001
         return err(core.friendly_error(e), 502)
 
@@ -76,11 +94,12 @@ def api_info():
 @app.post("/api/download")
 def api_download():
     body = request.json or {}
-    items = body.get("items") or []
-    opts = body.get("options") or {}
+    items = [it for it in (body.get("items") or []) if isinstance(it, dict) and isinstance(it.get("url"), str) and it["url"].strip()]
+    opts = body.get("options") if isinstance(body.get("options"), dict) else {}
     if not items:
         return err("Rien à télécharger")
-    jobs = [core.queue.add(it["url"], {**opts, **(it.get("options") or {})}, it).id for it in items if it.get("url")]
+    jobs = [core.queue.add(it["url"].strip(), {**opts, **(it.get("options") if isinstance(it.get("options"), dict) else {})}, it).id
+            for it in items[:2000]]
     return jsonify({"jobs": jobs})
 
 
@@ -125,13 +144,17 @@ def api_events():
 @app.route("/api/settings", methods=["GET", "POST"])
 def api_settings():
     if request.method == "POST":
-        return jsonify(core.update_settings(request.json or {}))
+        try:
+            return jsonify(core.update_settings(request.json or {}))
+        except (ValueError, TypeError) as e:
+            return err(str(e) or "Valeur invalide")
     return jsonify(core.get_settings())
 
 
 @app.get("/api/history")
 def api_history():
-    return jsonify(core.history_store.data)
+    items = list(core.history_store.data)
+    return jsonify([{**h, "exists": bool(h.get("filepath")) and os.path.isfile(h["filepath"])} for h in items])
 
 
 @app.delete("/api/history")
@@ -170,7 +193,12 @@ def api_file_delete():
     p = core.safe_library_path((request.json or {}).get("path", ""))
     if not p:
         return err("Fichier introuvable", 404)
-    p.unlink()
+    try:
+        p.unlink()
+    except PermissionError:
+        return err("Fichier en cours d'utilisation : arrête la lecture puis réessaie", 409)
+    for side in (p.with_suffix(".lrc"),):   # sidecar lyrics go with the track
+        side.unlink(missing_ok=True)
     return jsonify(ok=True)
 
 
@@ -179,7 +207,10 @@ def api_open():
     """Open the output folder (or reveal a file) in the OS file manager."""
     target = (request.json or {}).get("path")
     root = Path(os.path.expanduser(core.get_settings()["output_dir"]))
-    root.mkdir(parents=True, exist_ok=True)
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        return err(f"Dossier inaccessible : {e}", 500)
     p = core.safe_library_path(target) if target else None
     return _open_in_file_manager(p.parent if p else root, p)
 
@@ -335,7 +366,8 @@ def api_update_install():
 def api_restart():
     def go():
         time.sleep(0.6)
-        args = [sys.executable] + ([] if FROZEN else [sys.argv[0]]) + [a for a in sys.argv[1:] if not a.startswith("moonjor:")]
+        args = [sys.executable] + ([] if FROZEN else [sys.argv[0]]) + [
+            a for a in sys.argv[1:] if not a.startswith("moonjor:") and a != "--setup-extension"]
         subprocess.Popen(args, env={**os.environ, "MOONJOR_RESTARTED": "1"}, close_fds=True)
         os._exit(0)
     threading.Thread(target=go, daemon=True).start()

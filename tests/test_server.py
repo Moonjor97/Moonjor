@@ -82,7 +82,7 @@ def test_full_download_flow(client, media_server, outdir):
     assert client.get("/api/library").get_json() == []
 
     # clear history
-    client.delete("/api/history")
+    client.delete("/api/history", json={})
     assert client.get("/api/history").get_json() == []
 
 
@@ -103,15 +103,15 @@ def test_cancel_retry_clear(client, media_server, outdir):
     job = core.queue.jobs[jid]
     while job.status != "downloading":
         time.sleep(0.05)
-    client.post(f"/api/jobs/{jid}/cancel")
+    client.post(f"/api/jobs/{jid}/cancel", json={})
     wait_jobs([job])
     assert job.status == "cancelled"
     core.settings_store.data["rate_limit"] = ""
-    client.post(f"/api/jobs/{jid}/retry")
+    client.post(f"/api/jobs/{jid}/retry", json={})
     time.sleep(0.2)
     wait_jobs([job])
     assert job.status == "done"
-    client.post("/api/jobs/clear")
+    client.post("/api/jobs/clear", json={})
     assert client.get("/api/jobs").get_json() == []
 
 
@@ -139,3 +139,72 @@ def test_real_youtube_playlist(client):
     d = client.post("/api/info", json={"url": url}).get_json()
     assert d["type"] == "playlist" and d["count"] > 20 and d["title"]
     assert all(e["url"].startswith("https://www.youtube.com/watch?v=") for e in d["entries"][:10])
+
+
+# ── audit fixes ────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("path", ["/api/restart", "/api/jobs/clear", "/api/update/install", "/api/pick-folder", "/api/extension/browser"])
+def test_cross_site_simple_posts_are_refused(client, path):
+    """A web page can send a body-less or form POST without CORS pre-flight: it must be refused."""
+    assert client.post(path).status_code == 415
+    assert client.post(path, data="a=1", content_type="application/x-www-form-urlencoded").status_code == 415
+
+
+def test_foreign_origin_is_refused(client):
+    assert client.post("/api/jobs/clear", json={}, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.get("/api/history", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/api/jobs/clear", json={}, headers={"Origin": "http://127.0.0.1:8765"}).status_code == 200
+    assert client.post("/api/jobs/clear", json={}, headers={"Origin": "chrome-extension://abcdef"}).status_code == 200
+
+
+@pytest.mark.parametrize("patch,msg", [
+    ({"output_dir": ""}, "vide"), ({"output_dir": "relatif/dossier"}, "chemin complet"),
+    ({"filename_template": "../../Windows/x"}, "sortir"), ({"rate_limit": "vite"}, "débit"),
+    ({"cookies_browser": "netscape"}, "Navigateur"), ({"concurrency": "beaucoup"}, ""), ({"format": "exe"}, "Format"),
+])
+def test_invalid_settings_rejected_and_unchanged(client, outdir, patch, msg):
+    before = client.get("/api/settings").get_json()
+    r = client.post("/api/settings", json=patch)
+    assert r.status_code == 400 and msg in r.get_json()["error"]
+    assert client.get("/api/settings").get_json() == before
+
+
+def test_settings_types_are_coerced(client, outdir):
+    d = client.post("/api/settings", json={"concurrency": "99", "normalize": "true", "cookies_browser": "Firefox"}).get_json()
+    assert d["concurrency"] == 8 and d["normalize"] is True and d["cookies_browser"] == "firefox"
+
+
+def test_delete_removes_lrc_and_history_flags_missing(client, media_server, outdir):
+    url = register_video("audit-del", media_server)
+    jid = client.post("/api/download", json={"items": [{"url": url}], "options": {"format": "mp3"}}).get_json()["jobs"][0]
+    wait_jobs([core.queue.jobs[jid]])
+    f = Path(core.queue.jobs[jid].filepath)
+    f.with_suffix(".lrc").write_text("[00:01.00] x")
+    assert client.get("/api/history").get_json()[0]["exists"] is True
+    assert client.delete("/api/file", json={"path": str(f)}).status_code == 200
+    assert not f.exists() and not f.with_suffix(".lrc").exists()
+    assert client.get("/api/history").get_json()[0]["exists"] is False
+
+
+def test_bad_download_items_ignored(client):
+    assert client.post("/api/download", json={"items": ["x", {"url": 3}, {}]}).status_code == 400
+    assert client.get("/api/search", query_string={"q": "", "limit": "zz"}).status_code == 200
+
+
+def test_corrupted_json_store_recovers(tmp_path):
+    bad = tmp_path / "history.json"
+    bad.write_text("{ pas du json")
+    store = core.JsonStore(bad, [])
+    assert store.data == [] and (tmp_path / "history.corrupt.json").exists()
+    wrong_type = tmp_path / "settings.json"
+    wrong_type.write_text("[1, 2]")
+    assert core.JsonStore(wrong_type, {}).data == {}
+
+
+def test_library_skips_hidden_and_temp_folders(outdir):
+    (outdir / ".moonjor-tmp" / "x").mkdir(parents=True)
+    (outdir / ".moonjor-tmp" / "x" / "partial.mp3").write_bytes(b"x")
+    (outdir / "$RECYCLE.BIN").mkdir()
+    (outdir / "$RECYCLE.BIN" / "old.mp3").write_bytes(b"x")
+    (outdir / "Album").mkdir()
+    (outdir / "Album" / "ok.mp3").write_bytes(b"x")
+    assert [t["rel"].replace("\\", "/") for t in core.library()] == ["Album/ok.mp3"]

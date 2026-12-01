@@ -158,7 +158,7 @@ def test_version_compare():
 
 @pytest.mark.network
 def test_update_check_real_pypi(client):
-    st = client.post("/api/update/check").get_json()
+    st = client.post("/api/update/check", json={}).get_json()
     assert st["latest"] and st["current"] and st["error"] is None
     assert st["update_available"] == (updater.vtuple(st["latest"]) > updater.vtuple(st["current"]))
 
@@ -253,6 +253,6 @@ def test_extension_hello_and_guide(client):
     client.post("/api/extension/hello", json={"version": "1.1.0"})
     d = client.get("/api/extension").get_json()
     assert d["connected"] is True and d["version"] == "1.1.0" and d["show_guide"] is False
-    client.post("/api/extension/guide")
+    client.post("/api/extension/guide", json={})
     assert client.get("/api/extension").get_json()["show_guide"] is True
     assert client.get("/api/extension").get_json()["show_guide"] is False   # shown once
