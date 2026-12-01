@@ -11,7 +11,7 @@ const EXT = path.resolve(__dirname, "../../extension");
 const APP = "http://127.0.0.1:8765";
 const SHOTS = process.env.SHOTS;
 
-const watchPage = (title, channel) => `<!doctype html><html dark><head><title>${title} - YouTube</title>
+const watchPage = (title, channel) => `<!doctype html><html dark><head><meta charset="utf-8"><title>${title} - YouTube</title>
 <style>body{background:#0f0f0f;color:#fff;font-family:Roboto,Arial;margin:0;padding:24px 40px}
 .player{width:854px;max-width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#222,#444);border-radius:12px}
 h1{font-size:20px;margin:12px 0}#top-row{display:flex;align-items:center;justify-content:space-between}

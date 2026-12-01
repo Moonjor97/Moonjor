@@ -1,0 +1,79 @@
+name: Installateur Windows
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt winotify pywebview pyinstaller pillow pytest
+
+      - name: FFmpeg + Deno
+        run: python packaging/fetch_tools.py build/bin
+
+      - name: Tests sous Windows
+        run: |
+          $env:PATH = "$PWD\build\bin;$env:PATH"
+          python -m pytest -q -m "not network" -p no:cacheprovider
+
+      - name: Icônes et version
+        id: v
+        run: |
+          python packaging/make_icons.py
+          $v = python -c "import moonjor; print(moonjor.__version__)"
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Exécutable (PyInstaller)
+        run: |
+          pyinstaller packaging/moonjor.spec --noconfirm --distpath dist --workpath build/pyi
+          Copy-Item build\bin dist\Moonjor\bin -Recurse
+
+      - name: Test de l'exécutable (+ essai YouTube réel)
+        run: python packaging/smoke_test.py dist\Moonjor\Moonjor.exe --youtube
+
+      - name: Installateur (Inno Setup)
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=${{ steps.v.outputs.version }}" packaging\installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Test de l'installateur (installation, lancement, lien moonjor://, désinstallation)
+        run: python packaging/installer_test.py dist\Moonjor-Setup-${{ steps.v.outputs.version }}.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Moonjor-Setup-${{ steps.v.outputs.version }}
+          path: dist/Moonjor-Setup-*.exe
+          if-no-files-found: error
+
+      - name: Publication (tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Moonjor-Setup-*.exe

@@ -1,0 +1,54 @@
+; Moonjor — installateur Windows (Inno Setup 6)
+; Compilé par GitHub Actions : iscc /DAppVersion=1.1.0 packaging\installer.iss
+#ifndef AppVersion
+  #define AppVersion "1.1.0"
+#endif
+
+[Setup]
+AppId={{8F3C2A51-6B7E-4D2A-9C1E-5A4B3D2C1E0F}
+AppName=Moonjor
+AppVersion={#AppVersion}
+AppVerName=Moonjor {#AppVersion}
+AppPublisher=Moonjor
+VersionInfoVersion={#AppVersion}
+DefaultDirName={localappdata}\Programs\Moonjor
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+PrivilegesRequired=lowest
+OutputDir=..\dist
+OutputBaseFilename=Moonjor-Setup-{#AppVersion}
+SetupIconFile=moonjor.ico
+UninstallDisplayIcon={app}\Moonjor.exe
+UninstallDisplayName=Moonjor
+Compression=lzma2/ultra64
+SolidCompression=yes
+WizardStyle=modern
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+CloseApplications=yes
+RestartApplications=no
+
+[Languages]
+Name: "french"; MessagesFile: "compiler:Languages\French.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+[Files]
+Source: "..\dist\Moonjor\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\extension\*"; DestDir: "{app}\chrome-extension"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\Moonjor"; Filename: "{app}\Moonjor.exe"; AppUserModelID: "Moonjor"
+Name: "{autodesktop}\Moonjor"; Filename: "{app}\Moonjor.exe"; Tasks: desktopicon; AppUserModelID: "Moonjor"
+
+[Registry]
+; moonjor:// links (used by the Chrome extension to start Moonjor)
+Root: HKCU; Subkey: "Software\Classes\moonjor"; ValueType: string; ValueName: ""; ValueData: "URL:Moonjor"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\moonjor"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\moonjor\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Moonjor.exe,0"
+Root: HKCU; Subkey: "Software\Classes\moonjor\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Moonjor.exe"" ""%1"""
+
+[Run]
+Filename: "{app}\Moonjor.exe"; Description: "{cm:LaunchProgram,Moonjor}"; Flags: nowait postinstall skipifsilent
