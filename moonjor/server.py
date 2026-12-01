@@ -1,0 +1,200 @@
+"""Moonjor local web server (binds to 127.0.0.1 only)."""
+from __future__ import annotations
+
+import io
+import json
+import os
+import platform
+import subprocess
+from pathlib import Path
+
+from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
+
+from . import core
+
+STATIC = Path(__file__).parent / "static"
+app = Flask(__name__, static_folder=None)
+
+
+def err(msg: str, code: int = 400):
+    return jsonify({"error": msg}), code
+
+
+@app.get("/")
+def index():
+    return send_from_directory(STATIC, "index.html")
+
+
+@app.get("/static/<path:name>")
+def static_files(name):
+    return send_from_directory(STATIC, name)
+
+
+@app.get("/api/status")
+def status():
+    import yt_dlp
+    return jsonify({"ffmpeg": core.ffmpeg_available(), "ytdlp": yt_dlp.version.__version__,
+                    "settings": core.get_settings()})
+
+
+@app.get("/api/search")
+def api_search():
+    q = (request.args.get("q") or "").strip()
+    if not q:
+        return jsonify([])
+    try:
+        return jsonify(core.search(q, int(request.args.get("limit", 24))))
+    except Exception as e:  # noqa: BLE001
+        return err(str(e), 502)
+
+
+@app.post("/api/info")
+def api_info():
+    url = (request.json or {}).get("url", "").strip()
+    if not url:
+        return err("URL manquante")
+    try:
+        return jsonify(core.get_info(url))
+    except Exception as e:  # noqa: BLE001
+        return err(str(e).replace("ERROR: ", ""), 502)
+
+
+@app.post("/api/download")
+def api_download():
+    body = request.json or {}
+    items = body.get("items") or []
+    opts = body.get("options") or {}
+    if not items:
+        return err("Rien à télécharger")
+    jobs = [core.queue.add(it["url"], {**opts, **(it.get("options") or {})}, it).id for it in items if it.get("url")]
+    return jsonify({"jobs": jobs})
+
+
+@app.get("/api/jobs")
+def api_jobs():
+    return jsonify(core.queue.snapshot())
+
+
+@app.post("/api/jobs/<job_id>/cancel")
+def api_cancel(job_id):
+    core.queue.cancel(job_id)
+    return jsonify(ok=True)
+
+
+@app.post("/api/jobs/<job_id>/retry")
+def api_retry(job_id):
+    core.queue.retry(job_id)
+    return jsonify(ok=True)
+
+
+@app.post("/api/jobs/clear")
+def api_clear():
+    core.queue.clear()
+    return jsonify(ok=True)
+
+
+@app.get("/api/events")
+def api_events():
+    def stream():
+        version = -1
+        while True:
+            v = core.queue.wait(version)
+            if v != version:
+                version = v
+                yield f"data: {json.dumps(core.queue.snapshot())}\n\n"
+            else:
+                yield ": ping\n\n"
+    return Response(stream(), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.route("/api/settings", methods=["GET", "POST"])
+def api_settings():
+    if request.method == "POST":
+        return jsonify(core.update_settings(request.json or {}))
+    return jsonify(core.get_settings())
+
+
+@app.get("/api/history")
+def api_history():
+    return jsonify(core.history_store.data)
+
+
+@app.delete("/api/history")
+def api_history_clear():
+    core.history_store.data = []
+    core.history_store.save()
+    return jsonify(ok=True)
+
+
+@app.get("/api/library")
+def api_library():
+    return jsonify(core.library())
+
+
+@app.get("/api/file")
+def api_file():
+    p = core.safe_library_path(request.args.get("path", ""))
+    if not p:
+        abort(404)
+    return send_file(p, conditional=True, as_attachment=request.args.get("dl") == "1")
+
+
+@app.get("/api/cover")
+def api_cover():
+    p = core.safe_library_path(request.args.get("path", ""))
+    data = core.embedded_cover(p) if p else None
+    if not data:
+        abort(404)
+    resp = send_file(io.BytesIO(data), mimetype="image/jpeg")
+    resp.headers["Cache-Control"] = "max-age=86400"
+    return resp
+
+
+@app.delete("/api/file")
+def api_file_delete():
+    p = core.safe_library_path((request.json or {}).get("path", ""))
+    if not p:
+        return err("Fichier introuvable", 404)
+    p.unlink()
+    return jsonify(ok=True)
+
+
+@app.post("/api/open")
+def api_open():
+    """Open the output folder (or reveal a file) in the OS file manager."""
+    target = (request.json or {}).get("path")
+    root = Path(os.path.expanduser(core.get_settings()["output_dir"]))
+    root.mkdir(parents=True, exist_ok=True)
+    p = core.safe_library_path(target) if target else None
+    folder = p.parent if p else root
+    try:
+        system = platform.system()
+        if system == "Windows":
+            if p:
+                subprocess.Popen(["explorer", "/select,", str(p)])
+            else:
+                os.startfile(folder)  # type: ignore[attr-defined]
+        elif system == "Darwin":
+            subprocess.Popen(["open", "-R", str(p)] if p else ["open", str(folder)])
+        else:
+            subprocess.Popen(["xdg-open", str(folder)])
+    except Exception as e:  # noqa: BLE001
+        return err(str(e), 500)
+    return jsonify(ok=True)
+
+
+@app.post("/api/pick-folder")
+def api_pick_folder():
+    """Native folder picker (tkinter) — runs on the local machine."""
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        folder = filedialog.askdirectory(initialdir=core.get_settings()["output_dir"])
+        root.destroy()
+    except Exception as e:  # noqa: BLE001
+        return err(f"Sélecteur indisponible : {e}", 500)
+    return jsonify({"path": folder or None})

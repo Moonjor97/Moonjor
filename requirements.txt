@@ -1,0 +1,5 @@
+yt-dlp>=2025.1.1
+flask>=3.0
+mutagen>=1.47
+# Optionnel : fenêtre native au lieu du navigateur
+# pywebview>=5.0

@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="fr" data-accent="violet">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moonjor</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌙</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <div class="app">
+    <!-- ───────── Sidebar ───────── -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo"><span></span></div>
+        <div class="brand-text"><b>Moonjor</b><small>Music downloader</small></div>
+      </div>
+      <nav class="nav">
+        <button class="nav-item active" data-view="home"><svg data-i="compass"></svg><span>Découvrir</span></button>
+        <button class="nav-item" data-view="queue"><svg data-i="download"></svg><span>Téléchargements</span><em class="badge" id="queue-badge" hidden>0</em></button>
+        <button class="nav-item" data-view="library"><svg data-i="library"></svg><span>Bibliothèque</span></button>
+        <button class="nav-item" data-view="history"><svg data-i="clock"></svg><span>Historique</span></button>
+        <button class="nav-item" data-view="settings"><svg data-i="settings"></svg><span>Réglages</span></button>
+      </nav>
+      <div class="side-card" id="side-stats">
+        <div class="ring"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5"/><circle id="ring-fg" cx="18" cy="18" r="15.5"/></svg><b id="ring-val">0</b></div>
+        <div><b id="stat-active">Aucun téléchargement</b><small id="stat-sub">Prêt à télécharger</small></div>
+      </div>
+      <div class="side-foot"><span id="ffmpeg-state" class="dot"></span><small id="version">yt-dlp</small></div>
+    </aside>
+
+    <!-- ───────── Main ───────── -->
+    <main class="main" id="main">
+      <!-- HOME -->
+      <section class="view active" id="view-home">
+        <header class="hero">
+          <p class="eyebrow"><svg data-i="sparkles"></svg> Rapide · Sans pub · Haute qualité</p>
+          <h1>Toute la musique de YouTube,<br><span class="grad">directement dans ta bibliothèque.</span></h1>
+          <p class="sub">Colle un lien (vidéo, playlist, YouTube Music) ou cherche un titre. Moonjor s'occupe de la pochette, des tags et de la conversion.</p>
+        </header>
+
+        <form class="omnibox" id="omnibox" autocomplete="off">
+          <svg data-i="search" class="omni-icon"></svg>
+          <input id="omni" type="text" placeholder="Rechercher un titre, un artiste… ou coller un lien YouTube" spellcheck="false">
+          <kbd>/</kbd>
+          <button type="button" class="icon-btn ghost" id="paste-btn" title="Coller depuis le presse-papier"><svg data-i="clipboard"></svg></button>
+          <button type="submit" class="btn primary" id="omni-go"><span>Rechercher</span><svg data-i="arrow-right"></svg></button>
+        </form>
+
+        <div class="quickbar">
+          <div class="segmented" id="fmt-seg"></div>
+          <div class="select-wrap"><select id="quality-sel"></select><svg data-i="chevron-down"></svg></div>
+          <button class="chip toggle" id="adv-toggle"><svg data-i="sliders"></svg> Options avancées</button>
+        </div>
+
+        <div class="advanced" id="advanced" hidden>
+          <div class="adv-grid">
+            <label class="switch"><input type="checkbox" data-opt="embed_thumbnail"><i></i><span><b>Pochette</b><small>Intégrer la miniature comme cover</small></span></label>
+            <label class="switch"><input type="checkbox" data-opt="square_cover"><i></i><span><b>Cover carrée</b><small>Recadrage 1:1 façon album</small></span></label>
+            <label class="switch"><input type="checkbox" data-opt="embed_metadata"><i></i><span><b>Tags</b><small>Titre, artiste, album, date</small></span></label>
+            <label class="switch"><input type="checkbox" data-opt="normalize"><i></i><span><b>Normaliser le volume</b><small>Loudness −14 LUFS (Spotify)</small></span></label>
+            <label class="switch"><input type="checkbox" data-opt="sponsorblock"><i></i><span><b>SponsorBlock</b><small>Couper intros, blabla & sponsors</small></span></label>
+            <label class="switch"><input type="checkbox" data-opt="split_chapters"><i></i><span><b>Découper les chapitres</b><small>Un fichier par chapitre (mix, albums)</small></span></label>
+          </div>
+        </div>
+
+        <div id="home-results"></div>
+      </section>
+
+      <!-- QUEUE -->
+      <section class="view" id="view-queue">
+        <header class="view-head">
+          <div><h2>Téléchargements</h2><p id="queue-sub">Suivi en temps réel</p></div>
+          <div class="actions">
+            <button class="btn ghost" id="open-folder"><svg data-i="folder"></svg> Ouvrir le dossier</button>
+            <button class="btn ghost" id="clear-queue"><svg data-i="broom"></svg> Nettoyer</button>
+          </div>
+        </header>
+        <div class="tabs" id="queue-tabs">
+          <button class="tab active" data-f="all">Tous</button>
+          <button class="tab" data-f="active">En cours</button>
+          <button class="tab" data-f="done">Terminés</button>
+          <button class="tab" data-f="error">Erreurs</button>
+        </div>
+        <div id="queue-list" class="job-list"></div>
+      </section>
+
+      <!-- LIBRARY -->
+      <section class="view" id="view-library">
+        <header class="view-head">
+          <div><h2>Bibliothèque</h2><p id="lib-sub">Tes musiques téléchargées</p></div>
+          <div class="actions">
+            <div class="mini-search"><svg data-i="search"></svg><input id="lib-filter" placeholder="Filtrer…"></div>
+            <div class="select-wrap small"><select id="lib-sort"><option value="date">Récents</option><option value="title">Titre</option><option value="artist">Artiste</option><option value="size">Taille</option></select><svg data-i="chevron-down"></svg></div>
+            <button class="icon-btn" id="lib-view" title="Grille / liste"><svg data-i="grid"></svg></button>
+            <button class="btn primary" id="lib-play"><svg data-i="play"></svg> Tout lire</button>
+          </div>
+        </header>
+        <div id="lib-list" class="lib-grid"></div>
+      </section>
+
+      <!-- HISTORY -->
+      <section class="view" id="view-history">
+        <header class="view-head">
+          <div><h2>Historique</h2><p>Tout ce que tu as téléchargé</p></div>
+          <div class="actions"><button class="btn ghost danger" id="clear-history"><svg data-i="trash"></svg> Effacer</button></div>
+        </header>
+        <div id="history-list" class="job-list"></div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="view" id="view-settings">
+        <header class="view-head"><div><h2>Réglages</h2><p>Enregistrés automatiquement</p></div></header>
+        <div class="settings">
+          <div class="card">
+            <h3><svg data-i="folder"></svg> Fichiers</h3>
+            <div class="field">
+              <label>Dossier de destination</label>
+              <div class="row"><input id="set-output_dir" data-set="output_dir"><button class="btn ghost" id="pick-folder">Parcourir…</button></div>
+            </div>
+            <div class="field">
+              <label>Modèle de nom de fichier <small>(syntaxe yt-dlp)</small></label>
+              <input id="set-filename_template" data-set="filename_template">
+              <div class="chips" id="tpl-presets"></div>
+            </div>
+            <label class="switch"><input type="checkbox" data-set="playlist_subfolder"><i></i><span><b>Sous-dossier par playlist</b><small>Range chaque playlist dans son dossier</small></span></label>
+            <label class="switch"><input type="checkbox" data-set="skip_existing"><i></i><span><b>Ignorer les fichiers existants</b><small>Ne re-télécharge pas ce que tu as déjà</small></span></label>
+          </div>
+          <div class="card">
+            <h3><svg data-i="zap"></svg> Performance & réseau</h3>
+            <div class="field">
+              <label>Téléchargements simultanés <b id="conc-val">3</b></label>
+              <input type="range" min="1" max="8" data-set="concurrency" id="set-concurrency">
+            </div>
+            <div class="field">
+              <label>Limite de débit <small>(ex. 2M, 500K — vide = illimité)</small></label>
+              <input data-set="rate_limit" placeholder="Illimité">
+            </div>
+            <div class="field">
+              <label>Cookies du navigateur <small>(vidéos restreintes / âge / membres)</small></label>
+              <div class="select-wrap"><select data-set="cookies_browser">
+                <option value="">Désactivé</option><option value="chrome">Chrome</option><option value="firefox">Firefox</option>
+                <option value="edge">Edge</option><option value="brave">Brave</option><option value="opera">Opera</option><option value="safari">Safari</option>
+              </select><svg data-i="chevron-down"></svg></div>
+            </div>
+            <label class="switch"><input type="checkbox" data-set="parse_artist_title"><i></i><span><b>Détection « Artiste - Titre »</b><small>Nettoie (Official Video), [Lyrics]…</small></span></label>
+          </div>
+          <div class="card">
+            <h3><svg data-i="palette"></svg> Apparence</h3>
+            <div class="accents" id="accents"></div>
+            <h3 class="mt"><svg data-i="keyboard"></svg> Raccourcis</h3>
+            <ul class="shortcuts">
+              <li><kbd>/</kbd> <kbd>Ctrl K</kbd><span>Rechercher</span></li>
+              <li><kbd>Ctrl V</kbd><span>Coller un lien n'importe où</span></li>
+              <li><kbd>Espace</kbd><span>Lecture / pause</span></li>
+              <li><kbd>←</kbd> <kbd>→</kbd><span>Avancer / reculer de 10 s</span></li>
+              <li><kbd>1</kbd>…<kbd>5</kbd><span>Changer de page</span></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ───────── Player ───────── -->
+    <footer class="player" id="player">
+      <canvas id="viz"></canvas>
+      <div class="p-track">
+        <div class="p-cover" id="p-cover"></div>
+        <div class="p-meta"><b id="p-title">Rien en lecture</b><small id="p-artist">Lance un titre depuis ta bibliothèque</small></div>
+      </div>
+      <div class="p-center">
+        <div class="p-controls">
+          <button class="icon-btn ghost sm" id="p-shuffle" title="Aléatoire"><svg data-i="shuffle"></svg></button>
+          <button class="icon-btn ghost" id="p-prev" title="Précédent"><svg data-i="skip-back"></svg></button>
+          <button class="play-btn" id="p-play" title="Lecture"><svg data-i="play"></svg></button>
+          <button class="icon-btn ghost" id="p-next" title="Suivant"><svg data-i="skip-forward"></svg></button>
+          <button class="icon-btn ghost sm" id="p-repeat" title="Répéter"><svg data-i="repeat"></svg></button>
+        </div>
+        <div class="p-seek"><small id="p-cur">0:00</small><div class="range" id="p-bar"><div id="p-buf"></div><div id="p-fill"></div></div><small id="p-dur">0:00</small></div>
+      </div>
+      <div class="p-right">
+        <button class="icon-btn ghost sm" id="p-mute"><svg data-i="volume"></svg></button>
+        <div class="range vol" id="p-vol"><div id="p-vol-fill"></div></div>
+      </div>
+      <audio id="audio" preload="metadata"></audio>
+    </footer>
+  </div>
+
+  <div class="modal" id="modal" hidden><div class="modal-card" id="modal-card"></div></div>
+  <div class="toasts" id="toasts"></div>
+  <div class="dropzone" id="dropzone"><div><svg data-i="download"></svg><b>Dépose ton lien ici</b></div></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
