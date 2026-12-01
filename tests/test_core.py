@@ -1,4 +1,5 @@
 """End-to-end tests of the download engine: real yt-dlp + FFmpeg, media served locally."""
+import os
 import re
 import subprocess
 import tempfile
@@ -22,10 +23,13 @@ def run(url, **opts):
 def cover_size(path):
     data = core.embedded_cover(Path(path))
     assert data, f"no embedded cover in {path}"
-    with tempfile.NamedTemporaryFile(suffix=".jpg") as f:
+    fd, name = tempfile.mkstemp(suffix=".jpg")   # closed before ffprobe reads it (Windows locks open files)
+    with os.fdopen(fd, "wb") as f:
         f.write(data)
-        f.flush()
-        s = probe(f.name, "stream=width,height")["streams"][0]
+    try:
+        s = probe(name, "stream=width,height")["streams"][0]
+    finally:
+        os.unlink(name)
     return s["width"], s["height"]
 
 
