@@ -149,3 +149,21 @@ def test_second_launch_hands_link_to_running_instance(tmp_path):
     finally:
         first.terminate()
         first.wait(10)
+
+
+def test_tray_builds_real_pystray_menu(monkeypatch):
+    """Regression: pystray rejected our menu callbacks (ValueError) so the tray icon never appeared."""
+    monkeypatch.setenv("PYSTRAY_BACKEND", "dummy")   # before the first import: no display needed
+    pystray = pytest.importorskip("pystray")
+    import importlib
+    importlib.reload(pystray)
+    calls = []
+    monkeypatch.setattr(desktop.threading, "Thread", lambda target, **kw: type("T", (), {"start": lambda self: None})())
+    assert desktop.start_tray(lambda: calls.append("open"), lambda: calls.append("music"), lambda: calls.append("quit")) is True, desktop.tray_state["error"]
+    icon = desktop.tray_state["icon"]
+    items = [i for i in icon.menu.items if i is not pystray.Menu.SEPARATOR]
+    assert [i.text for i in items] == ["Ouvrir Moonjor", "Ouvrir le dossier de musique", "Quitter Moonjor"]
+    for i in items:
+        i(icon)
+    assert calls == ["open", "music", "quit"]
+    desktop.tray_state.update(running=False, icon=None)

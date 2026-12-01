@@ -79,6 +79,13 @@ def menu_spec(open_app, open_music, quit_app):
             None, ("Quitter Moonjor", quit_app, False)]
 
 
+def _action(cb):
+    """pystray only accepts callbacks taking (), (icon) or (icon, item): no extra default argument."""
+    def run(icon, item):
+        cb()
+    return run
+
+
 def start_tray(open_app, open_music, quit_app):
     """Show the tray icon in a background thread; returns False when unavailable (no pystray/desktop)."""
     try:
@@ -95,7 +102,7 @@ def start_tray(open_app, open_music, quit_app):
                 items.append(pystray.Menu.SEPARATOR)
             else:
                 label, cb, default = entry
-                items.append(pystray.MenuItem(label, lambda icon, item, cb=cb: cb(), default=default))
+                items.append(pystray.MenuItem(label, _action(cb), default=default))
         icon = pystray.Icon("Moonjor", image, "Moonjor", menu=pystray.Menu(*items))
         threading.Thread(target=icon.run, daemon=True, name="tray").start()
         tray_state.update(running=True, icon=icon, error=None)
