@@ -18,7 +18,7 @@ except ImportError:  # pragma: no cover
 
 # Callbacks registered by run.py (window shown/hidden from the HTTP API or the tray)
 hooks: dict = {"show": None, "quit": None}
-tray_state = {"running": False, "icon": None}
+tray_state = {"running": False, "icon": None, "error": None}
 
 
 # ── start with Windows ─────────────────────────────────────────────────────
@@ -84,7 +84,8 @@ def start_tray(open_app, open_music, quit_app):
     try:
         import pystray
         from PIL import Image
-    except Exception:
+    except Exception as e:
+        tray_state["error"] = f"import: {e!r}"
         return False
     try:
         image = Image.open(STATIC / "icon.png")
@@ -97,9 +98,10 @@ def start_tray(open_app, open_music, quit_app):
                 items.append(pystray.MenuItem(label, lambda icon, item, cb=cb: cb(), default=default))
         icon = pystray.Icon("Moonjor", image, "Moonjor", menu=pystray.Menu(*items))
         threading.Thread(target=icon.run, daemon=True, name="tray").start()
-        tray_state.update(running=True, icon=icon)
+        tray_state.update(running=True, icon=icon, error=None)
         return True
-    except Exception:
+    except Exception as e:
+        tray_state["error"] = f"start: {e!r}"
         return False
 
 

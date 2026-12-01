@@ -151,7 +151,8 @@ def main():
                 if api(port2, "/api/status")["desktop"]["tray"]:
                     break
                 time.sleep(0.5)
-            check(api(port2, "/api/status")["desktop"]["tray"] is True, "icône dans la zone de notification")
+            dk = api(port2, "/api/status")["desktop"]
+            check(dk["tray"] is True, f"icône dans la zone de notification ({dk.get('tray_error') or 'ok'})")
             check(api(port2, "/api/window/show", {}).get("shown") is True, "la fenêtre se rouvre à la demande")
             api(port2, "/api/app/quit", {})
             try:

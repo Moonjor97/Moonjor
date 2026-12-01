@@ -76,7 +76,7 @@ def status():
     import yt_dlp
     return jsonify({"app": "moonjor", "version": __version__, "frozen": FROZEN, "ffmpeg": core.ffmpeg_available(), "js_runtime": next(iter(core.js_runtimes()), None),
                     "ytdlp": yt_dlp.version.__version__,
-                    "desktop": {"tray": desktop.tray_state["running"], "autostart_supported": desktop.autostart_supported(),
+                    "desktop": {"tray": desktop.tray_state["running"], "tray_error": desktop.tray_state["error"], "autostart_supported": desktop.autostart_supported(),
                                 "autostart": desktop.is_autostart()},
                     "settings": core.get_settings()})
 
