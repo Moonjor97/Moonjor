@@ -94,12 +94,20 @@
     return { title, channel, thumbnail: v ? `https://i.ytimg.com/vi/${v}/mqdefault.jpg` : "" };
   }
 
-  function setState(cls, text, tip = "") {
+  // tip is plain text (it may come from the app); only the "not running" tip has a link, built here
+  function setState(cls, text, tip = "", launchLink = false) {
     clearTimeout(resetTimer);
     const box = root.querySelector(".box");
     box.className = `box ${cls}`;
     label.textContent = text;
-    root.querySelector(".tip").innerHTML = tip;
+    const t = root.querySelector(".tip");
+    t.textContent = tip;
+    if (launchLink) {
+      const a = document.createElement("a");
+      a.dataset.launch = "1";
+      a.textContent = "Lancer Moonjor et télécharger";
+      t.append(" ", a);
+    }
     if (cls === "ok" || cls === "bad") resetTimer = setTimeout(() => setState("", "Télécharger"), cls === "bad" ? 7000 : 2600);
   }
 
@@ -112,7 +120,7 @@
     catch (e) { r = { ok: false, error: "Extension rechargée : actualise la page" }; }
     main.querySelector(".spin")?.replaceWith(Object.assign(document.createElement("span"), { innerHTML: MOON }).firstChild);
     if (r.ok) setState("ok", r.count > 1 ? `${r.count} titres ajoutés` : "Ajouté à Moonjor ✓");
-    else if (r.notRunning) setState("bad", "Moonjor fermé", `Moonjor n'est pas lancé sur cet ordinateur. <a data-launch>Lancer Moonjor et télécharger</a>`);
+    else if (r.notRunning) setState("bad", "Moonjor fermé", "Moonjor n'est pas lancé sur cet ordinateur.", true);
     else setState("bad", "Erreur", r.error || "Erreur inconnue");
   }
 

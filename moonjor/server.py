@@ -471,7 +471,7 @@ def api_window_show():
 @app.post("/api/app/quit")
 def api_quit():
     """Quit Moonjor cleanly (tray icon removed, window closed)."""
-    threading.Timer(0.3, desktop.hooks.get("quit") or (lambda: os._exit(0))).start()
+    threading.Timer(0.3, desktop.hooks.get("quit") or _exit_cleanly).start()
     return jsonify(ok=True)
 
 
@@ -495,9 +495,15 @@ def api_app_update_download():
     return jsonify(app_update.status())
 
 
+def _exit_cleanly():
+    """Quit without leaving a ghost icon in the notification area."""
+    desktop.stop_tray()
+    os._exit(0)
+
+
 @app.post("/api/app-update/install")
 def api_app_update_install():
-    st = app_update.install()
+    st = app_update.install(exit_app=_exit_cleanly)
     return (jsonify(st), 200) if st["installing"] else (jsonify({**st, "error": st["error"]}), 400)
 
 
@@ -505,9 +511,10 @@ def api_app_update_install():
 def api_restart():
     def go():
         time.sleep(0.6)
+        # the user asked for the restart from the window: never come back hidden or re-run one-shot actions
         args = [sys.executable] + ([] if FROZEN else [sys.argv[0]]) + [
-            a for a in sys.argv[1:] if not a.startswith("moonjor:") and a != "--setup-extension"]
+            a for a in sys.argv[1:] if not a.startswith("moonjor:") and a not in ("--setup-extension", "--minimized")]
         subprocess.Popen(args, env={**os.environ, "MOONJOR_RESTARTED": "1"}, close_fds=True)
-        os._exit(0)
+        _exit_cleanly()
     threading.Thread(target=go, daemon=True).start()
     return jsonify(ok=True)

@@ -2,13 +2,14 @@
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).resolve().parent
 WINDOWS = sys.platform == "win32"
 
 datas = [(str(ROOT / "moonjor" / "static"), "moonjor/static")]
 datas += collect_data_files("yt_dlp_ejs")          # JavaScript challenge solvers used by yt-dlp
+datas += copy_metadata("yt-dlp")                    # lets the updater know which yt-dlp the app ships
 hiddenimports = collect_submodules("yt_dlp_ejs") + ["mutagen", "moonjor.updater", "moonjor.lyrics", "moonjor.notify"]
 if WINDOWS:
     hiddenimports += ["winotify", "pystray._win32", "PIL.Image"]
