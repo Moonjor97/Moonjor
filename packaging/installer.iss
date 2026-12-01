@@ -69,6 +69,6 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   { "Démarrer avec Windows" is set by the app itself: remove it with the app }
-  if CurUninstallStep = usPostUninstall then
+  if CurUninstallStep = usUninstall then
     RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Moonjor');
 end;

@@ -126,12 +126,15 @@ def main():
         time.sleep(1)
     check(not EXE.exists(), "uninstalled")
     check(reg_value(r"Software\Classes\moonjor") is None, "moonjor:// protocol removed")
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as k:
-            winreg.QueryValueEx(k, "Moonjor")
-        startup_left = True
-    except OSError:
-        startup_left = False
+    startup_left = True
+    for _ in range(30):   # the uninstaller may still be finishing in its child process
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as k:
+                winreg.QueryValueEx(k, "Moonjor")
+            time.sleep(1)
+        except OSError:
+            startup_left = False
+            break
     check(not startup_left, "startup entry removed by the uninstaller")
     print("INSTALLER TEST PASSED", flush=True)
 
