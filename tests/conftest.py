@@ -39,7 +39,7 @@ def media_server():
     root = Path(tempfile.mkdtemp(prefix="moonjor-media-"))
     # 30 s clip, quiet tone (-30 dBFS) so loudness normalisation is measurable
     ff("-f", "lavfi", "-i", "sine=frequency=440:duration=30", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=30",
-       "-af", "volume=-27dB", "-shortest", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "192k",
+       "-af", "volume=-27dB", "-shortest", "-c:v", "mpeg4", "-q:v", "5", "-c:a", "aac", "-b:a", "192k",
        str(root / "short.mp4"))
     # 321 s audio-only m4a, same length as the real Daft Punk clip (for SponsorBlock)
     ff("-f", "lavfi", "-i", "sine=frequency=330:duration=321", "-c:a", "aac", "-b:a", "96k", str(root / "long.m4a"))
