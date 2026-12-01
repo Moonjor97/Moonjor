@@ -582,7 +582,7 @@ function renderLibrary() {
   box.className = `lib-grid ${S.libView === "list" ? "list" : ""}`;
   $("#lib-view").innerHTML = ico(S.libView === "list" ? "grid" : "list");
   const total = S.lib.reduce((s, t) => s + t.size, 0);
-  $("#lib-sub").textContent = S.lib.length ? `${S.lib.length} fichiers · ${fmtBytes(total)} · ${S.settings.output_dir}` : "Tes musiques téléchargées";
+  $("#lib-sub").textContent = S.lib.length ? `${S.lib.length} fichier${S.lib.length > 1 ? "s" : ""} · ${fmtBytes(total)} · ${S.settings.output_dir}` : "Tes musiques téléchargées";
   if (!items.length) {
     box.innerHTML = `<div class="empty" style="grid-column:1/-1"><div class="big">${ico("library")}</div><h4>${S.lib.length ? "Aucun résultat" : "Ta bibliothèque est vide"}</h4><p>${S.lib.length ? "Essaie un autre filtre." : "Télécharge ton premier titre pour le retrouver ici."}</p></div>`;
     return;
@@ -889,6 +889,9 @@ window.addEventListener("drop", (e) => {
     $("#ffmpeg-state").title = st.ffmpeg ? "FFmpeg détecté" : "FFmpeg manquant";
     if (!st.ffmpeg) {
       $("#omnibox").insertAdjacentHTML("beforebegin", `<div class="banner">${ico("alert")}<div><b>FFmpeg introuvable.</b> Il est nécessaire pour convertir en MP3/FLAC et intégrer les pochettes. Windows : <code>winget install ffmpeg</code> · macOS : <code>brew install ffmpeg</code> · Linux : <code>sudo apt install ffmpeg</code></div></div>`);
+    }
+    if (!st.js_runtime) {
+      $("#omnibox").insertAdjacentHTML("beforebegin", `<div class="banner">${ico("alert")}<div><b>Moteur JavaScript manquant.</b> YouTube en exige un pour fonctionner correctement. Installe <b>Deno</b> (recommandé) : Windows <code>winget install DenoLand.Deno</code> · macOS <code>brew install deno</code> · Linux <code>curl -fsSL https://deno.land/install.sh | sh</code> — ou Node.js.</div></div>`);
     }
   } catch (err) { toast("Serveur injoignable", err.message, "bad"); }
   renderFormatBar();

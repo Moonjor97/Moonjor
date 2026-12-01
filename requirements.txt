@@ -1,4 +1,4 @@
-yt-dlp>=2025.1.1
+yt-dlp[default]>=2025.11.12
 flask>=3.0
 mutagen>=1.47
 # Optionnel : fenêtre native au lieu du navigateur

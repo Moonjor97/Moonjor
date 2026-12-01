@@ -35,6 +35,12 @@ Moonjor est une application locale : un petit serveur Python (Flask + [yt-dlp](h
   - Windows : `winget install ffmpeg`
   - macOS : `brew install ffmpeg`
   - Linux : `sudo apt install ffmpeg`
+- **Deno** (recommandé), moteur JavaScript que YouTube exige désormais pour fonctionner correctement (Node.js marche aussi) :
+  - Windows : `winget install DenoLand.Deno`
+  - macOS : `brew install deno`
+  - Linux : `curl -fsSL https://deno.land/install.sh | sh`
+
+  Moonjor détecte automatiquement Deno, Node, Bun ou QuickJS et affiche un avertissement s'il n'en trouve aucun.
 
 ### 2. Lancer
 
@@ -70,9 +76,26 @@ moonjor/server.py      API locale Flask (127.0.0.1 uniquement) + flux temps rée
 moonjor/static/        Interface (HTML/CSS/JS sans framework)
 ```
 
+## 🧪 Tests
+
+```bash
+pip install pytest
+pytest                     # 49 tests : moteur, API, vraie recherche YouTube et SponsorBlock
+pytest -m "not network"    # sans Internet
+```
+
+Les tests lancent le vrai pipeline yt-dlp + FFmpeg sur des médias générés et servis localement : formats, débit, tags, pochette carrée, découpe, normalisation, chapitres, annulation, téléchargements simultanés, absence d'écrasement des fichiers, sécurité des chemins.
+
+Test de l'interface dans un vrai navigateur (Playwright) :
+
+```bash
+python tests/e2e/server.py &      # Moonjor avec des vidéos de test
+node tests/e2e/ui.test.js         # NETWORK=0 pour sauter les étapes YouTube réelles
+```
+
 ## ❓ Dépannage
 
-- **« Sign in to confirm you're not a bot » / vidéo restreinte** : active *Cookies du navigateur* dans Réglages (en étant connecté à YouTube dans ce navigateur).
+- **« Vérification anti-robot » / vidéo restreinte** : active *Cookies du navigateur* dans Réglages (en étant connecté à YouTube dans ce navigateur).
 - **Erreur de format / téléchargement qui échoue** : mets yt-dlp à jour (`pip install -U yt-dlp`, ou relance `start.bat` / `start.sh`).
 - **Pas de pochette ou pas de MP3** : vérifie que FFmpeg est installé (pastille verte en bas à gauche).
 

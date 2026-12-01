@@ -90,6 +90,15 @@ def ffmpeg_available() -> bool:
     return shutil.which("ffmpeg") is not None
 
 
+def js_runtimes() -> dict:
+    """yt-dlp needs a JavaScript runtime to solve YouTube's player challenges."""
+    found = {}
+    for name in ("deno", "node", "bun", "quickjs"):
+        if path := shutil.which(name) or (shutil.which("qjs") if name == "quickjs" else None):
+            found[name] = {"path": path}
+    return found
+
+
 # ----------------------------------------------------------------------------
 # Helpers
 # ----------------------------------------------------------------------------
@@ -123,9 +132,19 @@ def slim(entry: dict) -> dict:
     }
 
 
+class _QuietLogger:
+    """Keep yt-dlp from printing to the console; errors surface through exceptions."""
+    def debug(self, msg): pass
+    def info(self, msg): pass
+    def warning(self, msg): pass
+    def error(self, msg): pass
+
+
 def _ydl_base() -> dict:
     s = get_settings()
-    opts: dict[str, Any] = {"quiet": True, "no_warnings": True, "noprogress": True}
+    opts: dict[str, Any] = {"quiet": True, "no_warnings": True, "noprogress": True, "logger": _QuietLogger()}
+    if runtimes := js_runtimes():
+        opts["js_runtimes"] = runtimes
     if s.get("cookies_browser"):
         opts["cookiesfrombrowser"] = (s["cookies_browser"],)
     return opts
@@ -171,6 +190,27 @@ def get_info(url: str) -> dict:
     return out
 
 
+FRIENDLY_ERRORS = [
+    ("confirm you’re not a bot", "YouTube demande une vérification anti-robot. Active « Cookies du navigateur » dans Réglages (en étant connecté à YouTube)."),
+    ("confirm you're not a bot", "YouTube demande une vérification anti-robot. Active « Cookies du navigateur » dans Réglages (en étant connecté à YouTube)."),
+    ("Sign in to confirm your age", "Vidéo soumise à une limite d'âge : active « Cookies du navigateur » dans Réglages."),
+    ("Private video", "Cette vidéo est privée."),
+    ("Video unavailable", "Vidéo indisponible (supprimée ou bloquée dans ton pays)."),
+    ("members-only", "Vidéo réservée aux membres de la chaîne : active « Cookies du navigateur »."),
+    ("ffmpeg not found", "FFmpeg est introuvable : installe-le pour convertir l'audio."),
+    ("Unable to download webpage", "Connexion à YouTube impossible. Vérifie ta connexion internet."),
+    ("Requested format is not available", "Format indisponible pour cette vidéo. Mets yt-dlp à jour ou choisis un autre format."),
+]
+
+
+def friendly_error(msg: str) -> str:
+    msg = re.sub(r"\x1b\[[0-9;]*m", "", str(msg)).replace("ERROR: ", "").strip()
+    for needle, nice in FRIENDLY_ERRORS:
+        if needle.lower() in msg.lower():
+            return nice
+    return msg[:400]
+
+
 # ----------------------------------------------------------------------------
 # Custom post-processor: metadata overrides & "Artist - Title" detection
 # ----------------------------------------------------------------------------
@@ -207,6 +247,23 @@ class TagsPP(PostProcessor):
             info["album"] = info["meta_album"] = al
         if g := self.overrides.get("genre"):
             info["meta_genre"] = g
+        return [], info
+
+
+class SquareCoverPP(PostProcessor):
+    """Centre-crop downloaded thumbnails to 1:1, like an album cover."""
+
+    def run(self, info):
+        import subprocess
+        for t in info.get("thumbnails") or []:
+            path = t.get("filepath")
+            if not path or not os.path.exists(path):
+                continue
+            tmp = f"{path}.square.jpg"
+            cmd = ["ffmpeg", "-loglevel", "error", "-y", "-i", path, "-vf",
+                   "crop='min(iw,ih)':'min(iw,ih)'", "-q:v", "2", "-frames:v", "1", tmp]
+            if subprocess.run(cmd, capture_output=True).returncode == 0:
+                os.replace(tmp, path)
         return [], info
 
 
@@ -326,11 +383,10 @@ class DownloadQueue:
         except Cancelled:
             job.status, job.stage = "cancelled", "Annulé"
         except Exception as e:  # noqa: BLE001
-            msg = re.sub(r"\x1b\[[0-9;]*m", "", str(e)).replace("ERROR: ", "")
             if job.cancel_flag:
                 job.status, job.stage = "cancelled", "Annulé"
             else:
-                job.status, job.stage, job.error = "error", "Erreur", msg[:400]
+                job.status, job.stage, job.error = "error", "Erreur", friendly_error(e)
         finally:
             with self.lock:
                 self.active -= 1
@@ -361,7 +417,7 @@ class DownloadQueue:
                 done = d.get("downloaded_bytes") or 0
                 job.progress = round(done / total * 100, 1) if total else job.progress
                 job.speed, job.eta, job.size = d.get("speed"), d.get("eta"), total or None
-                job.stage = "Téléchargement"
+                job.status, job.stage = "downloading", "Téléchargement"
                 if time.time() - last_bump[0] > 0.25:
                     last_bump[0] = time.time()
                     self.bump()
@@ -409,6 +465,7 @@ class DownloadQueue:
         pp_args: dict[str, list[str]] = {}
         embed_meta = o.get("embed_metadata", s["embed_metadata"])
         embed_thumb = o.get("embed_thumbnail", s["embed_thumbnail"]) and fmt not in NO_COVER
+        square = False
 
         if o.get("sponsorblock", s["sponsorblock"]):
             pps.append({"key": "SponsorBlock", "categories": ["music_offtopic", "sponsor", "selfpromo", "intro", "outro"], "when": "after_filter"})
@@ -420,8 +477,13 @@ class DownloadQueue:
             ydl_opts["merge_output_format"] = fmt
         else:
             ydl_opts["format"] = "bestaudio[ext=m4a]/bestaudio/best" if fmt == "m4a" else "bestaudio/best"
+            q = int(quality) if quality.isdigit() else 0
+            limits = {"mp3": (32, 320), "m4a": (32, 320), "ogg": (64, 320), "opus": (32, 192)}
+            if fmt in limits:
+                lo, hi = limits[fmt]
+                q = min(max(q or hi, lo), hi)
             pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "vorbis" if fmt == "ogg" else fmt,
-                        "preferredquality": quality if fmt in ("mp3", "m4a", "ogg", "opus") else "0"})
+                        "preferredquality": str(q) if fmt in limits else "0"})
             if o.get("normalize", s["normalize"]):
                 pp_args["extractaudio+ffmpeg_o"] = ["-af", "loudnorm=I=-14:TP=-1.5:LRA=11"]
 
@@ -436,11 +498,7 @@ class DownloadQueue:
         if embed_thumb:
             ydl_opts["writethumbnail"] = True
             pps.append({"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"})
-            if o.get("square_cover", s["square_cover"]) and fmt in AUDIO_FORMATS:
-                pp_args["thumbnailsconvertor+ffmpeg_o"] = [
-                    "-c:v", "mjpeg", "-qmin", "1", "-qscale:v", "1",
-                    "-vf", r"crop='if(gt(ih,iw),iw,ih)':'if(gt(iw,ih),ih,iw)'",
-                ]
+            square = bool(o.get("square_cover", s["square_cover"]) and fmt in AUDIO_FORMATS)
             pps.append({"key": "EmbedThumbnail", "already_have_thumbnail": False})
         if o.get("split_chapters", s["split_chapters"]):
             pps.append({"key": "FFmpegSplitChapters", "force_keyframes": False})
@@ -452,6 +510,8 @@ class DownloadQueue:
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 ydl.add_post_processor(TagsPP(ydl, o.get("tags") or {}, s.get("parse_artist_title", True)), when="pre_process")
+                if embed_thumb and square:
+                    ydl.add_post_processor(SquareCoverPP(ydl), when="before_dl")
                 info = ydl.extract_info(job.url, download=True)
             if info:
                 job.title = info.get("meta_title") or info.get("track") or info.get("title") or job.title

@@ -33,7 +33,8 @@ def static_files(name):
 @app.get("/api/status")
 def status():
     import yt_dlp
-    return jsonify({"ffmpeg": core.ffmpeg_available(), "ytdlp": yt_dlp.version.__version__,
+    return jsonify({"ffmpeg": core.ffmpeg_available(), "js_runtime": next(iter(core.js_runtimes()), None),
+                    "ytdlp": yt_dlp.version.__version__,
                     "settings": core.get_settings()})
 
 
@@ -45,7 +46,7 @@ def api_search():
     try:
         return jsonify(core.search(q, int(request.args.get("limit", 24))))
     except Exception as e:  # noqa: BLE001
-        return err(str(e), 502)
+        return err(core.friendly_error(e), 502)
 
 
 @app.post("/api/info")
@@ -56,7 +57,7 @@ def api_info():
     try:
         return jsonify(core.get_info(url))
     except Exception as e:  # noqa: BLE001
-        return err(str(e).replace("ERROR: ", ""), 502)
+        return err(core.friendly_error(e), 502)
 
 
 @app.post("/api/download")
