@@ -289,6 +289,8 @@ def api_lyrics_fetch():
 # ── yt-dlp updates & restart ───────────────────────────────────────────────
 @app.get("/api/update")
 def api_update_status():
+    if not updater.state["checked"]:
+        threading.Thread(target=updater.check, daemon=True).start()
     return jsonify(updater.status())
 
 

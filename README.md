@@ -24,40 +24,49 @@ Moonjor est une application locale : un petit serveur Python (Flask + [yt-dlp](h
 | 🕘 **Historique** | Retrouve et re-télécharge en un clic |
 | 🎨 **Thèmes** | 6 couleurs d'accent |
 | ⌨️ **Raccourcis** | `/` ou `Ctrl K` pour chercher, `Ctrl V` n'importe où pour coller un lien, glisser-déposer de lien, `Espace` lecture/pause, `←/→` ±10 s, `1`–`5` pour changer de page |
+| 🎤 **Paroles** | Intégrées au fichier + `.lrc` synchronisé, affichage karaoké dans le lecteur |
+| 🧩 **Extension Chrome** | Bouton « Télécharger avec Moonjor » sous chaque vidéo YouTube |
+| 🔔 **Notifications** | Notification système à la fin des téléchargements |
+| 🔄 **Mises à jour** | yt-dlp mis à jour automatiquement depuis l'interface |
 | 🍪 **Cookies navigateur** | Pour les vidéos avec restriction d'âge ou réservées aux membres |
 
 ## 🚀 Installation
 
-### 1. Prérequis
+### Windows : installateur (recommandé)
 
-- **Python 3.9+** : <https://www.python.org/downloads/> (sous Windows, coche « Add Python to PATH »)
-- **FFmpeg**, indispensable pour la conversion et les pochettes :
-  - Windows : `winget install ffmpeg`
-  - macOS : `brew install ffmpeg`
-  - Linux : `sudo apt install ffmpeg`
-- **Deno** (recommandé), moteur JavaScript que YouTube exige désormais pour fonctionner correctement (Node.js marche aussi) :
-  - Windows : `winget install DenoLand.Deno`
-  - macOS : `brew install deno`
-  - Linux : `curl -fsSL https://deno.land/install.sh | sh`
+1. Télécharge **`Moonjor-Setup-x.y.z.exe`** :
+   - **Releases** du dépôt GitHub (versions publiées), ou
+   - onglet **Actions** → dernière exécution réussie de « Installateur Windows » → section *Artifacts*.
+2. Double-clique dessus et suis l'assistant. Aucun droit administrateur n'est nécessaire.
 
-  Moonjor détecte automatiquement Deno, Node, Bun ou QuickJS et affiche un avertissement s'il n'en trouve aucun.
+Tout est inclus : Python, **FFmpeg** et **Deno**, rien d'autre à installer. L'installateur crée les raccourcis (menu Démarrer, bureau), le lien `moonjor://` utilisé par l'extension Chrome et un désinstalleur (Paramètres → Applications).
 
-### 2. Lancer
+> Windows SmartScreen peut afficher « Windows a protégé votre ordinateur », car l'installateur n'est pas signé numériquement (un certificat coûte plusieurs centaines d'euros par an). Clique sur **Informations complémentaires → Exécuter quand même**.
+
+### Depuis le code source (Windows, macOS, Linux)
+
+Prérequis : **Python 3.9+**, **FFmpeg** (`winget install ffmpeg`, `brew install ffmpeg`, `sudo apt install ffmpeg`) et **Deno** (`winget install DenoLand.Deno`, `brew install deno`, `curl -fsSL https://deno.land/install.sh | sh`) ou Node.js. YouTube exige désormais un moteur JavaScript.
 
 - **Windows** : double-clique sur `start.bat`
 - **macOS / Linux** : `./start.sh`
 
-Au premier lancement, le script crée un environnement virtuel et installe les dépendances. Ensuite, il met simplement yt-dlp à jour (YouTube change souvent, garder yt-dlp à jour évite la plupart des erreurs).
+Ou à la main : `pip install -r requirements.txt` puis `python run.py` (`--browser`, `--port 9000`, `--headless`).
 
-Installation manuelle :
+## 🧩 Extension Chrome
 
-```bash
-pip install -r requirements.txt
-pip install pywebview   # optionnel : fenêtre native au lieu du navigateur
-python run.py
-```
+Un bouton **Télécharger avec Moonjor** apparaît sous chaque vidéo YouTube (et en bas à droite sur YouTube Music). La flèche ouvre un menu pour choisir MP3, M4A, FLAC, OPUS, MP4, ou toute la playlist. L'icône de l'extension affiche la vidéo de l'onglet et la progression des téléchargements. Un clic droit sur un lien YouTube propose aussi « Télécharger avec Moonjor ».
 
-Options : `python run.py --browser` (forcer le navigateur), `--port 9000`, `--headless` (serveur seul).
+Installation : Moonjor → **Réglages → Extension Chrome → Ouvrir**, puis dans Chrome :
+1. `chrome://extensions` → active le **Mode développeur** (en haut à droite)
+2. **Charger l'extension non empaquetée** → choisis ce dossier
+
+Moonjor doit être lancé. S'il est fermé, le bouton propose de le démarrer : Windows ouvre l'application via le lien `moonjor://` et le téléchargement démarre tout seul. L'extension marche aussi dans Edge, Brave et Opera. Le Chrome Web Store refuse les extensions de téléchargement YouTube, d'où l'installation manuelle.
+
+## 🎤 Paroles, notifications, mises à jour
+
+- **Paroles** : récupérées sur [LRCLIB](https://lrclib.net) (base libre et gratuite), intégrées au fichier (lisibles par la plupart des lecteurs) et enregistrées dans un fichier `.lrc` synchronisé. Dans le lecteur de Moonjor, le bouton 🎤 (ou la touche `L`) affiche les paroles en mode karaoké ; clique sur une ligne pour y sauter. Pour un ancien titre sans paroles : « Chercher les paroles ».
+- **Notifications** : une notification Windows (ou macOS/Linux) quand un téléchargement se termine pendant que Moonjor est en arrière-plan, avec la pochette et un bouton « Ouvrir le dossier ». Plusieurs téléchargements sont regroupés en une seule notification.
+- **Mises à jour de yt-dlp** : vérifiées au démarrage et installées automatiquement (désactivable). Réglages → « Moteur yt-dlp » affiche la version et propose Vérifier, Mettre à jour, Redémarrer. Dans l'application installée, la mise à jour se télécharge depuis PyPI, sa somme de contrôle est vérifiée, et elle est utilisée au prochain démarrage.
 
 ## 📁 Où sont mes fichiers ?
 
@@ -72,6 +81,11 @@ Le modèle de nom de fichier utilise la [syntaxe yt-dlp](https://github.com/yt-d
 ```
 run.py                 Lanceur (fenêtre native ou navigateur)
 moonjor/core.py        Moteur : yt-dlp, file d'attente, réglages, bibliothèque
+moonjor/lyrics.py      Paroles (LRCLIB), intégration aux fichiers, .lrc
+moonjor/notify.py      Notifications système
+moonjor/updater.py     Mises à jour de yt-dlp
+extension/             Extension Chrome (Manifest V3)
+packaging/             PyInstaller, Inno Setup, icônes, tests de l'exécutable et de l'installateur
 moonjor/server.py      API locale Flask (127.0.0.1 uniquement) + flux temps réel (SSE)
 moonjor/static/        Interface (HTML/CSS/JS sans framework)
 ```
@@ -80,7 +94,7 @@ moonjor/static/        Interface (HTML/CSS/JS sans framework)
 
 ```bash
 pip install pytest
-pytest                     # 49 tests : moteur, API, vraie recherche YouTube et SponsorBlock
+pytest                     # 73 tests : moteur, API, paroles, notifications, mises à jour, YouTube/SponsorBlock/LRCLIB réels
 pytest -m "not network"    # sans Internet
 ```
 
@@ -91,7 +105,10 @@ Test de l'interface dans un vrai navigateur (Playwright) :
 ```bash
 python tests/e2e/server.py &      # Moonjor avec des vidéos de test
 node tests/e2e/ui.test.js         # NETWORK=0 pour sauter les étapes YouTube réelles
+PORT=8765 python tests/e2e/server.py & node tests/e2e/extension.test.js   # extension Chrome
 ```
+
+L'installateur Windows est construit et testé par GitHub Actions (`.github/workflows/windows-installer.yml`) sur une vraie machine Windows : tests, compilation PyInstaller, test de l'exécutable, puis installation silencieuse, lancement, lien `moonjor://` et désinstallation. Pour publier une version : `git tag v1.1.0 && git push --tags`, l'installateur est alors joint à une Release GitHub.
 
 ## ❓ Dépannage
 
