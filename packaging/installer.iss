@@ -57,3 +57,11 @@ english.SetupExtension=Add the "Download with Moonjor" Chrome extension (guided)
 [Run]
 Filename: "{app}\Moonjor.exe"; Parameters: "--setup-extension"; Description: "{cm:SetupExtension}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\Moonjor.exe"; Description: "{cm:LaunchProgram,Moonjor}"; Flags: nowait postinstall skipifsilent unchecked
+; Silent self-update started by Moonjor (/RELAUNCH=1): start the new version when done
+Filename: "{app}\Moonjor.exe"; Flags: nowait; Check: ShouldRelaunch
+
+[Code]
+function ShouldRelaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;

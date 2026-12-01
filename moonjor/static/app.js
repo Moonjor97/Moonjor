@@ -506,7 +506,7 @@ function jobInner(j) {
     ? `<button class="icon-btn" data-j="cancel" title="Annuler">${ico("x")}</button>`
     : j.status === "done"
       ? `${j.filepath ? `<button class="icon-btn" data-j="play" title="Lire">${ico(audio ? "play" : "film")}</button><button class="icon-btn" data-j="reveal" title="Afficher dans le dossier">${ico("folder")}</button>` : ""}`
-      : `<button class="icon-btn" data-j="retry" title="Réessayer">${ico("retry")}</button>`;
+      : `<button class="icon-btn" data-j="retry" title="Réessayer">${ico("retry")}</button>${j.status === "error" ? `<button class="icon-btn" data-j="report" title="Signaler ce problème">${ico("alert")}</button>` : ""}`;
   const pct = j.status === "done" ? 100 : j.progress || 0;
   return `<div class="jt" style="background-image:url('${esc(j.thumbnail)}')"><span class="fmt">${esc(j.format || "")}</span></div>
     <div class="info"><b title="${esc(j.title)}">${esc(j.title)}</b><small>${esc(j.channel || j.url)}</small>
@@ -554,6 +554,7 @@ $("#queue-list").addEventListener("click", async (e) => {
   const act = b.dataset.j;
   if (act === "cancel") api(`/api/jobs/${id}/cancel`, { method: "POST" });
   if (act === "retry") api(`/api/jobs/${id}/retry`, { method: "POST" });
+  if (act === "report") openReport(id);
   if (act === "reveal") api("/api/open", { method: "POST", body: { path: j.filepath } }).catch((err) => toast("Impossible d'ouvrir", err.message, "bad"));
   if (act === "play") playFile({ path: j.filepath, title: j.title, artist: j.channel, thumbnail: j.thumbnail, video: /\.(mp4|webm|mkv)$/i.test(j.filepath) });
 });
@@ -987,6 +988,107 @@ async function restartApp() {
   }
 }
 
+/* ───────────── Moonjor self-update (GitHub Releases) ───────────── */
+const AU = { st: null, notes: false, timer: null };
+const mdLite = (md) => esc(md).split(/\r?\n/).reduce((html, line) => {
+  const l = line.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`(.+?)`/g, "<code>$1</code>");
+  if (/^\s*[-*] /.test(line)) return html + `<li>${l.replace(/^\s*[-*] /, "")}</li>`;
+  if (/^#+ /.test(line)) return html + `<p><strong>${l.replace(/^#+ /, "")}</strong></p>`;
+  return html + (l.trim() ? `<p>${l}</p>` : "");
+}, "").replace(/(<li>.*?<\/li>)+/gs, (m) => `<ul>${m}</ul>`);
+const auDismissed = (v) => { try { return localStorage.getItem("mj.au.later") === v; } catch { return false; } };
+
+async function loadAppUpdate(action) {
+  let st;
+  try {
+    st = action ? await api(`/api/app-update/${action}`, { method: "POST" }) : await api("/api/app-update");
+  } catch (err) { if (action) toast("Mise à jour", err.message, "bad"); return; }
+  AU.st = st;
+  renderAppUpdate();
+  clearTimeout(AU.timer);
+  if (st.downloading) AU.timer = setTimeout(() => loadAppUpdate(), 700);
+}
+function renderAppUpdate() {
+  const st = AU.st; if (!st) return;
+  $("#au-version").textContent = `Version ${st.current}${st.latest ? ` · dernière publiée : ${st.latest}` : ""}`;
+  const pill = $("#au-pill");
+  pill.className = `pill-status ${st.update_available ? "new" : st.error ? "warn" : st.checked ? "ok" : ""}`;
+  pill.textContent = st.update_available ? `${st.latest} disponible` : st.error ? "Hors ligne" : st.checked ? (st.latest ? "À jour" : "Aucune version publiée") : "…";
+  $("#au-actions").innerHTML = st.update_available
+    ? `<button class="btn primary" data-au="show">${ico("download")} Voir la mise à jour</button>`
+    : `<button class="btn ghost" data-au="check">${ico("retry")} Vérifier</button>${st.error ? `<small style="color:var(--warn);flex-basis:100%">${esc(st.error)}</small>` : ""}`;
+
+  const box = $("#app-update");
+  const show = st.update_available && (st.downloading || st.ready || st.installing || !auDismissed(st.latest) || AU.force);
+  box.hidden = !show;
+  if (!show) return;
+  let title = `Moonjor ${esc(st.latest)} est disponible`, sub = "Tes réglages, ton historique et ta musique sont conservés.", btns = "", extra = "";
+  if (st.installing) { title = "Installation de la mise à jour…"; sub = "Moonjor va se fermer puis redémarrer tout seul."; }
+  else if (st.downloading) { title = `Téléchargement de Moonjor ${esc(st.latest)}…`; sub = `${Math.round(st.progress || 0)} %${st.size ? ` de ${fmtBytes(st.size)}` : ""}`; extra = `<div class="au-bar"><i style="width:${st.progress || 0}%"></i></div>`; }
+  else if (st.ready) { title = `Moonjor ${esc(st.latest)} est prêt à être installé`; sub = "Le fichier a été vérifié (empreinte SHA-256). L'installation prend quelques secondes.";
+    btns = `<button class="btn primary" data-au="install">${ico("power")} Installer et redémarrer</button>`; }
+  else if (st.can_install) btns = `<button class="btn primary" data-au="download">${ico("download")} Mettre à jour</button>`;
+  else if (st.url) btns = `<a class="btn primary" href="${esc(st.url)}" target="_blank" rel="noopener">${ico("external")} Télécharger</a>`;
+  if (!st.downloading && !st.installing) {
+    if (st.notes) btns = `<button class="btn ghost" data-au="notes">${AU.notes ? "Masquer" : "Nouveautés"}</button>` + btns;
+    if (!st.ready) btns += `<button class="btn ghost" data-au="later">Plus tard</button>`;
+  }
+  if (AU.notes && st.notes) extra += `<div class="au-notes">${mdLite(st.notes)}</div>`;
+  if (st.error && !st.downloading) sub = `<span style="color:var(--warn)">${esc(st.error)}</span>`;
+  box.innerHTML = `<div class="au-ico">${ico("sparkles")}</div><div><b>${title}</b><small>${sub}</small></div><div class="au-btns">${btns}</div>${extra}`;
+}
+async function installAppUpdate() {
+  try { await api("/api/app-update/install", { method: "POST" }); }
+  catch (err) { toast("Installation impossible", err.message, "bad"); return; }
+  document.body.insertAdjacentHTML("beforeend", `<div class="restart-veil"><div><i class="spin"></i>Installation de Moonjor ${esc(AU.st.latest)}…<br><small style="font:400 14px var(--font);color:var(--muted)">La nouvelle version s'ouvrira toute seule.</small></div></div>`);
+  const target = AU.st.latest;
+  for (let i = 0; i < 240; i++) {   // the installer relaunches Moonjor: reload when the new version answers
+    await new Promise((r) => setTimeout(r, 1000));
+    try { const s = await api("/api/status"); if (s.version === target) { location.reload(); return; } } catch {}
+  }
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-au]"); if (!b) return;
+  const a = b.dataset.au;
+  if (a === "check") { b.disabled = true; loadAppUpdate("check").then(() => toast(AU.st?.update_available ? `Moonjor ${AU.st.latest} est disponible` : "Moonjor est à jour", "", AU.st?.update_available ? "" : "ok")); }
+  if (a === "show") { AU.force = true; go("home"); renderAppUpdate(); }
+  if (a === "notes") { AU.notes = !AU.notes; renderAppUpdate(); }
+  if (a === "later") { try { localStorage.setItem("mj.au.later", AU.st.latest); } catch {} AU.force = false; renderAppUpdate(); }
+  if (a === "download") loadAppUpdate("download");
+  if (a === "install") installAppUpdate();
+});
+
+/* ───────────── Bug report ───────────── */
+async function openReport(jobId = null) {
+  const c = openModal(`<h4>Signaler un problème</h4>
+    <p>Rien n'est envoyé automatiquement : le rapport s'ouvre sur GitHub, où tu le relis avant de cliquer sur « Submit ». Ton nom d'utilisateur est masqué dans les chemins.</p>
+    <textarea id="rep-desc" placeholder="Que s'est-il passé ? Qu'attendais-tu ? (ex : le titre X se télécharge sans pochette)"></textarea>
+    <pre id="rep-preview">Préparation du rapport…</pre>
+    <div class="actions"><button class="btn ghost" data-r="close">Annuler</button><button class="btn ghost" data-r="copy">Copier</button><button class="btn primary" data-r="open">${ico("external")} Ouvrir sur GitHub</button></div>`, "report");
+  let timer;
+  const refresh = async () => {
+    try { const r = await api("/api/report", { method: "POST", body: { description: $("#rep-desc").value, job_id: jobId } }); $("#rep-preview").textContent = r.body; }
+    catch (err) { $("#rep-preview").textContent = err.message; }
+  };
+  $("#rep-desc").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(refresh, 400); });
+  refresh();
+  $("#rep-desc").focus();
+  c.onclick = async (e) => {
+    const a = e.target.closest("[data-r]")?.dataset.r; if (!a) return;
+    if (a === "close") closeModal();
+    if (a === "copy") {
+      try { await navigator.clipboard.writeText($("#rep-preview").textContent); toast("Rapport copié", "", "ok"); }
+      catch { toast("Copie impossible", "Sélectionne le texte et fais Ctrl+C", "bad"); }
+    }
+    if (a === "open") {
+      try { await api("/api/report/open", { method: "POST", body: { description: $("#rep-desc").value, job_id: jobId } }); closeModal(); toast("Rapport ouvert dans ton navigateur", "Relis-le puis clique sur « Submit new issue »", "ok"); }
+      catch (err) { toast("Impossible d'ouvrir le navigateur", err.message, "bad"); }
+    }
+  };
+}
+$("#report-btn").onclick = () => openReport();
+$("#log-btn").onclick = () => api("/api/log/open", { method: "POST" }).catch((err) => toast("Journal introuvable", err.message, "bad"));
+
 /* ───────────── Chrome extension & window focus ───────────── */
 /* Extension: Chrome forbids silent installs, so a guide walks through the 3 clicks
    and turns green as soon as the extension says hello to the app. */
@@ -1068,7 +1170,9 @@ setInterval(reportFocus, 20000);
   connectEvents();
   reportFocus();
   loadUpdate();
-  setTimeout(() => loadUpdate(), 8000);   // the background check runs a few seconds after start
+  loadAppUpdate();
+  setTimeout(() => { loadUpdate(); loadAppUpdate(); }, 8000);
+  setInterval(() => loadAppUpdate(), 3 * 3600 * 1000);   // the background check runs a few seconds after start
   if (document.fonts) document.fonts.ready.then(movePill);
 })();
 $(".brand").style.cursor = "pointer";

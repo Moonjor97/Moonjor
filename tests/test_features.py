@@ -256,3 +256,35 @@ def test_extension_hello_and_guide(client):
     client.post("/api/extension/guide", json={})
     assert client.get("/api/extension").get_json()["show_guide"] is True
     assert client.get("/api/extension").get_json()["show_guide"] is False   # shown once
+
+
+# ── bug report & log ───────────────────────────────────────────────────────
+def test_report_contains_environment_and_error_without_personal_paths(client, outdir, monkeypatch):
+    from moonjor import diagnostics
+    diagnostics.recent_errors.clear()
+    home = str(Path.home())
+    job = core.queue.add("moonjor-test:report-missing", {"format": "mp3"}, {})
+    wait_jobs([job])
+    diagnostics.record_error("Test", f"échec dans {home}/Music/x.mp3", "https://youtu.be/abc", f"Traceback {home}/secret")
+    r = client.post("/api/report", json={"description": "La pochette manque", "job_id": job.id}).get_json()
+    assert r["title"] == "Problème : La pochette manque"
+    assert "Moonjor :" in r["body"] and "yt-dlp :" in r["body"] and "Vidéo indisponible" in r["body"]
+    assert r["url"].startswith("https://github.com/moonjor97/Moonjor/issues/new?title=")
+    general = client.post("/api/report", json={}).get_json()["body"]
+    assert home not in general and "~/Music/x.mp3" in general
+
+
+def test_internal_errors_are_logged_and_readable(client, monkeypatch):
+    from moonjor import diagnostics
+    monkeypatch.setattr(core, "library", lambda: 1 / 0)
+    app.config["PROPAGATE_EXCEPTIONS"] = False
+    r = client.get("/api/library")
+    assert r.status_code == 500 and "ZeroDivisionError" in r.get_json()["error"]
+    assert diagnostics.recent_errors[0]["kind"] == "Erreur interne"
+    assert client.get("/api/nope").status_code == 404   # HTTP errors are untouched
+
+
+def test_anonymize_username(monkeypatch):
+    from moonjor import diagnostics
+    monkeypatch.setenv("USERNAME", "Jeanne")
+    assert diagnostics.anonymize(r"C:\Users\Jeanne\Music\a.mp3") == r"C:\Users\<utilisateur>\Music\a.mp3"

@@ -14,7 +14,9 @@ import sys
 import threading
 import time
 
-from . import core, lyrics, updater
+from werkzeug.exceptions import HTTPException
+
+from . import __version__, app_update, core, diagnostics, lyrics, updater
 from .paths import EXTENSION_DIR, FROZEN, STATIC
 
 app = Flask(__name__, static_folder=None)
@@ -47,6 +49,16 @@ def err(msg: str, code: int = 400):
     return jsonify({"error": msg}), code
 
 
+@app.errorhandler(Exception)
+def on_error(e):
+    """Unexpected bug: log it with its traceback, answer with a readable message."""
+    if isinstance(e, HTTPException):
+        return e
+    diagnostics.log.exception("Erreur interne sur %s", request.path)
+    diagnostics.record_error("Erreur interne", f"{e.__class__.__name__}: {e}", request.path)
+    return err(f"Erreur interne ({e.__class__.__name__}). Tu peux la signaler depuis Réglages → Aide.", 500)
+
+
 @app.get("/")
 def index():
     return send_from_directory(STATIC, "index.html")
@@ -60,7 +72,7 @@ def static_files(name):
 @app.get("/api/status")
 def status():
     import yt_dlp
-    return jsonify({"app": "moonjor", "frozen": FROZEN, "ffmpeg": core.ffmpeg_available(), "js_runtime": next(iter(core.js_runtimes()), None),
+    return jsonify({"app": "moonjor", "version": __version__, "frozen": FROZEN, "ffmpeg": core.ffmpeg_available(), "js_runtime": next(iter(core.js_runtimes()), None),
                     "ytdlp": yt_dlp.version.__version__,
                     "settings": core.get_settings()})
 
@@ -88,6 +100,7 @@ def api_info():
     try:
         return jsonify(core.get_info(url))
     except Exception as e:  # noqa: BLE001
+        diagnostics.record_error("Analyse du lien", core.friendly_error(e), url, str(e))
         return err(core.friendly_error(e), 502)
 
 
@@ -360,6 +373,63 @@ def api_update_check():
 @app.post("/api/update/install")
 def api_update_install():
     return jsonify(updater.install())
+
+
+# ── Bug report & log ───────────────────────────────────────────────────────
+def _job_error(job_id):
+    job = core.queue.jobs.get(job_id or "")
+    if job and job.error:
+        raw = next((e["raw"] for e in diagnostics.recent_errors if e.get("url") == job.url), "")
+        return {"kind": "Téléchargement", "message": job.error, "url": job.url, "raw": raw}
+    return None
+
+
+@app.post("/api/report")
+def api_report():
+    body = request.json or {}
+    return jsonify(diagnostics.report(str(body.get("description") or "")[:3000], _job_error(body.get("job_id"))))
+
+
+@app.post("/api/report/open")
+def api_report_open():
+    """Open the pre-filled GitHub issue in the default browser (the user reviews it there before sending)."""
+    import webbrowser
+    body = request.json or {}
+    rep = diagnostics.report(str(body.get("description") or "")[:3000], _job_error(body.get("job_id")))
+    webbrowser.open(rep["url"])
+    return jsonify(ok=True, url=rep["url"])
+
+
+@app.post("/api/log/open")
+def api_log_open():
+    log = diagnostics.LOG_FILE
+    return _open_in_file_manager(log.parent, log if log.exists() else None)
+
+
+# ── Moonjor itself (GitHub Releases) ───────────────────────────────────────
+@app.get("/api/app-update")
+def api_app_update():
+    if not app_update.state["checked"]:
+        threading.Thread(target=app_update.check, daemon=True).start()
+    return jsonify(app_update.status())
+
+
+@app.post("/api/app-update/check")
+def api_app_update_check():
+    return jsonify(app_update.check(force=True))
+
+
+@app.post("/api/app-update/download")
+def api_app_update_download():
+    threading.Thread(target=app_update.download, daemon=True).start()
+    time.sleep(0.2)
+    return jsonify(app_update.status())
+
+
+@app.post("/api/app-update/install")
+def api_app_update_install():
+    st = app_update.install()
+    return (jsonify(st), 200) if st["installing"] else (jsonify({**st, "error": st["error"]}), 400)
 
 
 @app.post("/api/restart")

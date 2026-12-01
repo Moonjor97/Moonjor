@@ -16,6 +16,7 @@ import yt_dlp
 from yt_dlp.postprocessor.common import PostProcessor
 from yt_dlp.utils import download_range_func
 
+from . import diagnostics
 from . import lyrics as lyrics_mod
 from . import notify
 from .paths import APP_DIR, CACHE_DIR
@@ -491,6 +492,7 @@ class DownloadQueue:
                 job.status, job.stage = "cancelled", "Annulé"
             else:
                 job.status, job.stage, job.error = "error", "Erreur", friendly_error(e)
+                diagnostics.record_error("Téléchargement", job.error, job.url, str(e))
                 self._notify(job)
         finally:
             with self.lock:

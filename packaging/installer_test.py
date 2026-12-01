@@ -106,6 +106,15 @@ def main():
         app.wait(15)
         srv.shutdown()
 
+    # Self-update path: silent install over the existing one with /RELAUNCH=1 must restart Moonjor
+    r = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER",
+                        "/CLOSEAPPLICATIONS", "/RELAUNCH=1"], timeout=600)
+    check(r.returncode == 0, "silent update over the installed version")
+    st = wait_status(8765, 60)
+    check(st is not None and st.get("frozen"), "installer relaunched Moonjor after the update")
+    subprocess.run(["taskkill", "/IM", "Moonjor.exe", "/F"], capture_output=True)
+    time.sleep(2)
+
     r = subprocess.run([str(APP / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], timeout=300)
     for _ in range(60):  # the uninstaller finishes in a child process
         if not EXE.exists():

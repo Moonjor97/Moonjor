@@ -75,8 +75,21 @@ jobs:
           path: dist/Moonjor-Setup-*.exe
           if-no-files-found: error
 
+      - name: Préparer la release (tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if ($tag -ne "v${{ steps.v.outputs.version }}") { Write-Error "Le tag $tag ne correspond pas à la version ${{ steps.v.outputs.version }} (moonjor/__init__.py)"; exit 1 }
+          $exe = Get-Item dist\Moonjor-Setup-*.exe
+          $h = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "$h  $($exe.Name)" | Out-File -Encoding ascii -NoNewline "$($exe.FullName).sha256"
+
       - name: Publication (tags v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Moonjor-Setup-*.exe
+          name: Moonjor ${{ steps.v.outputs.version }}
+          body_path: CHANGELOG-release.md
+          files: |
+            dist/Moonjor-Setup-*.exe
+            dist/Moonjor-Setup-*.exe.sha256

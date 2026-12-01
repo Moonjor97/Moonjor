@@ -103,13 +103,17 @@ def main():
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
 
-    from moonjor import core, updater
+    from moonjor import __version__, app_update, core, diagnostics, notify, updater
+    diagnostics.setup_logging()
+    diagnostics.log.info("Moonjor %s démarre (port %s)", __version__, port)
     from moonjor.server import app
 
     logging.getLogger("werkzeug").setLevel(logging.ERROR)
     url = f"http://127.0.0.1:{port}"
     serve = lambda: app.run("127.0.0.1", port, threaded=True, use_reloader=False)  # noqa: E731
     updater.auto_update_in_background(core.get_settings().get("auto_update", True))
+    app_update.background_checks(lambda v: core.get_settings().get("notifications", True) and notify.show(
+        "Mise à jour de Moonjor disponible", f"La version {v} est prête : ouvre Moonjor pour l'installer en un clic."))
     if link_url:
         threading.Timer(1.5, lambda: core.enqueue_url(link_url, {})).start()
     if args.setup_extension:
