@@ -77,6 +77,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "lyrics_lrc": True,
     "notifications": True,
     "auto_update": True,
+    "onboarded": False,
 }
 
 
@@ -755,6 +756,22 @@ def add_history(job: Job):
         history_store.data.insert(0, item)
         del history_store.data[1000:]
     history_store.save()
+
+
+def update_history_file(old: str, new: str, fields: dict):
+    """After a tag edit/rename, the history keeps pointing at the right file with the right names."""
+    changed = False
+    with history_store.lock:
+        for h in history_store.data:
+            if h.get("filepath") == old:
+                h["filepath"] = new
+                if fields.get("title"):
+                    h["title"] = fields["title"]
+                if fields.get("artist"):
+                    h["channel"] = fields["artist"]
+                changed = True
+    if changed:
+        history_store.save()
 
 
 def library() -> list[dict]:

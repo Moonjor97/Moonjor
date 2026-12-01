@@ -2,6 +2,10 @@
 // Needs Playwright (npm i -D playwright). Set NETWORK=0 to skip real-YouTube steps.
 const { chromium } = require("playwright");
 const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { execSync } = require("child_process");
 const URL = process.env.MOONJOR_URL || "http://127.0.0.1:8798";
 const NET = process.env.NETWORK !== "0";
 const SHOTS = process.env.SHOTS;
@@ -15,8 +19,33 @@ const SHOTS = process.env.SHOTS;
   const shot = async (n) => SHOTS && page.screenshot({ path: `${SHOTS}/${n}.png` });
   const api = (p, o) => page.evaluate(([p, o]) => fetch(p, o).then((r) => r.json()), [p, o]);
 
-  await step("page d'accueil", async () => {
+  await step("premier lancement guidé", async () => {
     await page.goto(URL);
+    await page.waitForSelector(".modal-card.onboard");
+    await shot("e2e-onboard-1");
+    await page.click('[data-ob="next"]');                       // → dossier + format
+    const dir = await page.locator("#ob-dir").inputValue();
+    await page.fill("#ob-dir", "dossier-relatif");
+    await page.click('[data-obf="flac"]');
+    await page.click('[data-ob="next"]');
+    await page.waitForSelector(".toast.bad");                  // refused, stays on this step
+    assert.ok(await page.locator("#ob-dir").isVisible());
+    await page.fill("#ob-dir", dir);
+    await page.click('[data-obf="mp3"]');
+    await shot("e2e-onboard-2");
+    await page.click('[data-ob="next"]');                       // → extension
+    await page.waitForSelector('[data-ob="ext"]');
+    await page.click('[data-ob="next"]');                       // → astuces
+    await page.click('[data-ob="next"]');                       // C'est parti
+    await page.waitForFunction(() => document.getElementById("modal").hidden);
+    const s = await api("/api/settings");
+    assert.deepEqual([s.onboarded, s.format, s.output_dir], [true, "mp3", dir]);
+    await page.reload();
+    await page.waitForSelector(".feature");
+    assert.equal(await page.locator("#modal").isHidden(), true, "shown only once");
+  });
+
+  await step("page d'accueil", async () => {
     await page.waitForSelector(".feature");
     assert.equal(await page.locator(".segmented button.active").innerText(), "MP3");
   });
@@ -176,6 +205,58 @@ const SHOTS = process.env.SHOTS;
     await page.keyboard.press("4");
     await page.waitForSelector("#history-list .job");
     assert.equal(await page.locator("#history-list .job").count(), 2);
+  });
+
+  await step("import d'une liste de liens (.txt) et collage de plusieurs liens", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "moonjor-list-"));
+    const list = path.join(dir, "ma-liste.txt");
+    fs.writeFileSync(list, "Ma liste du week-end\nhttps://www.youtube.com/watch?v=e2eTrack000\n" +
+      "https://www.youtube.com/watch?v=e2eTrack001&list=RDe2eTrack001\nhttps://www.youtube.com/watch?v=e2eTrack000\n");
+    await page.keyboard.press("1");
+    const before = (await api("/api/jobs")).length;
+    await page.setInputFiles("#import-file", list);
+    await page.waitForSelector(".batch-row");
+    assert.equal(await page.locator(".batch-row").count(), 2, "duplicates removed, text ignored");
+    assert.deepEqual(await page.locator(".batch-row .kind").allInnerTexts(), ["Vidéo", "Vidéo"], "a Mix link counts as one song");
+    await shot("e2e-batch");
+    await page.click("#batch-go");
+    await page.waitForFunction(() => /✓ 2 titres ajoutés/.test(document.getElementById("batch-label").textContent), null, { timeout: 15000 });
+    assert.equal((await api("/api/jobs")).length, before + 2);
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", "regarde ça https://youtu.be/aaaaaaaaaaa\net ça https://youtu.be/bbbbbbbbbbb");
+      document.getElementById("omni").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await page.waitForFunction(() => document.querySelectorAll(".batch-row").length === 2 && !document.getElementById("batch-go").dataset.busy);
+    for (let i = 0; i < 120 && (await api("/api/jobs")).some((j) => ["queued", "downloading", "processing"].includes(j.status)); i++) await page.waitForTimeout(500);
+  });
+
+  await step("éditeur de tags : titre, artiste, pochette, renommage", async () => {
+    const png = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "moonjor-png-")), "cover.png");
+    execSync(`ffmpeg -loglevel error -y -f lavfi -i color=c=0x2266ff:s=900x500 -frames:v 1 "${png}"`);
+    await page.keyboard.press("3");
+    await page.waitForSelector(".lt");
+    if (await page.locator(".lib-grid.list").count()) await page.click("#lib-view");
+    await page.click(".lt >> nth=0 >> [data-more]");
+    await page.click('[data-x="tags"]');
+    await page.waitForSelector(".modal-card.tageditor");
+    await page.fill("#te-title", "Get Lucky");
+    await page.fill("#te-artist", "Daft Punk");
+    await page.fill("#te-album", "Random Access Memories");
+    await page.fill("#te-date", "2013");
+    await page.setInputFiles("#te-file", png);
+    await page.waitForFunction(() => document.querySelector("#te-cov img")?.src.startsWith("data:image"));
+    await shot("e2e-tags");
+    await page.click('[data-te="save"]');
+    await page.waitForSelector(".toast.ok");
+    await page.waitForFunction(() => [...document.querySelectorAll(".lt b")].some((b) => b.textContent.includes("Get Lucky")));
+    const lib = await api("/api/library");
+    const t = lib.find((x) => x.name === "Daft Punk - Get Lucky");
+    assert.ok(t, "file renamed to Artiste - Titre");
+    const tg = await api(`/api/tags?path=${encodeURIComponent(t.path)}`);
+    assert.deepEqual([tg.title, tg.artist, tg.album, tg.date], ["Get Lucky", "Daft Punk", "Random Access Memories", "2013"]);
+    await page.waitForFunction(() => { const i = [...document.querySelectorAll(".lt")].find((x) => x.textContent.includes("Get Lucky"))?.querySelector(".cov img");
+      return i && i.complete && i.naturalWidth === 1000 && i.naturalHeight === 1000; });
   });
 
   await step("réglages : thème, modèle, simultanés", async () => {

@@ -219,6 +219,7 @@ omni.addEventListener("input", () => {
 $("#omnibox").addEventListener("submit", (e) => {
   e.preventDefault();
   const v = omni.value.trim(); if (!v) return omni.focus();
+  if (extractUrls(v).length > 1) return importText(v, "barre de recherche");
   isUrl(v) ? loadInfo(v) : doSearch(v);
 });
 $("#paste-btn").addEventListener("click", async () => {
@@ -581,7 +582,7 @@ window.imgFallback = (img) => {
   if (fb && !img.dataset.used) { img.dataset.used = 1; img.src = fb; } else img.remove();
 };
 function coverHTML(t, extra = "") {
-  const src = t.video ? t.thumbnail : `/api/cover?path=${encodeURIComponent(t.path)}`;
+  const src = t.video ? t.thumbnail : `/api/cover?path=${encodeURIComponent(t.path)}&v=${S.coverBust || 0}`;
   return `<div class="cov" style="background:${genArt(t.title)}"><div class="gen">${ico(t.video ? "film" : "music")}</div>
     ${src ? `<img src="${esc(src)}" data-fb="${t.video ? "" : esc(t.thumbnail || "")}" alt="" loading="lazy" onerror="imgFallback(this)">` : ""}${extra}</div>`;
 }
@@ -616,6 +617,7 @@ function libMenu(t) {
   const c = openModal(`<h4>${esc(t.title)}</h4><p>${esc(t.rel)} · ${fmtBytes(t.size)}</p>
     <div class="actions" style="justify-content:stretch;flex-direction:column;align-items:stretch">
       <button class="btn ghost" data-x="play">${ico("play")} Lire</button>
+      ${t.video || t.ext === "wav" ? "" : `<button class="btn ghost" data-x="tags">${ico("tag")} Modifier les tags et la pochette</button>`}
       <button class="btn ghost" data-x="reveal">${ico("folder")} Afficher dans le dossier</button>
       <a class="btn ghost" href="/api/file?dl=1&path=${encodeURIComponent(t.path)}" download>${ico("save")} Enregistrer une copie…</a>
       <button class="btn ghost danger" data-x="del">${ico("trash")} Supprimer le fichier</button>
@@ -624,8 +626,10 @@ function libMenu(t) {
     const x = e.target.closest("[data-x]")?.dataset.x; if (!x) return;
     closeModal();
     if (x === "play") playFile(t);
+    if (x === "tags") return openTagEditor(t);
     if (x === "reveal") api("/api/open", { method: "POST", body: { path: t.path } }).catch((err) => toast("Erreur", err.message, "bad"));
     if (x === "del" && await confirmBox("Supprimer ce fichier ?", `« ${t.title} » sera définitivement supprimé du disque.`, "Supprimer")) {
+      releaseIfPlaying(t.path);
       try { await api("/api/file", { method: "DELETE", body: { path: t.path } }); S.lib = S.lib.filter((y) => y.path !== t.path); renderLibrary(); toast("Fichier supprimé", t.title, "ok"); }
       catch (err) { toast("Suppression impossible", err.message, "bad"); }
     }
@@ -635,6 +639,124 @@ $("#lib-filter").addEventListener("input", renderLibrary);
 $("#lib-sort").addEventListener("change", renderLibrary);
 $("#lib-view").onclick = () => { S.libView = S.libView === "list" ? "grid" : "list"; try { localStorage.setItem("mj.libView", S.libView); } catch {} renderLibrary(); };
 $("#lib-play").onclick = () => { const l = libItems().filter((x) => !x.video); if (l.length) playFile(l[0], l, 0); };
+
+/* A playing file is kept open by the player: Windows refuses to rename or delete it. */
+function releaseIfPlaying(path) {
+  if (S.current?.path !== path) return false;
+  audio.pause(); audio.removeAttribute("src"); audio.load();
+  S.current = null;
+  $("#p-title").textContent = "Rien en lecture"; $("#p-artist").textContent = "";
+  return true;
+}
+
+/* ───────────── Tag editor ───────────── */
+async function openTagEditor(t) {
+  let d;
+  try { d = await api(`/api/tags?path=${encodeURIComponent(t.path)}`); }
+  catch (err) { return toast("Tags illisibles", err.message, "bad"); }
+  if (!d.editable) return toast("Format non modifiable", "Les tags des fichiers WAV et vidéo ne se modifient pas ici.", "bad");
+  let cover = null;
+  const field = (k, label, ph = "", cls = "") => `<div class="field ${cls}"><label for="te-${k}">${label}</label><input class="input" id="te-${k}" value="${esc(d[k])}" placeholder="${esc(ph)}"></div>`;
+  const c = openModal(`<h4>Modifier les tags</h4><p>${esc(t.rel)}</p>
+    <div class="te-grid">
+      <div class="te-cover"><div class="cov" id="te-cov" style="background:${genArt(t.title)}">${ico("music")}${d.has_cover ? `<img src="/api/cover?path=${encodeURIComponent(t.path)}&v=${Date.now()}" alt="">` : ""}</div>
+        <label class="btn ghost">${ico("image")} Changer la pochette<input type="file" id="te-file" accept="image/png,image/jpeg,image/webp" hidden></label>
+        <small>Recadrée en carré automatiquement</small></div>
+      <div class="te-fields">
+        ${field("title", "Titre", "", "wide")}${field("artist", "Artiste", "", "wide")}${field("album", "Album", "", "wide")}
+        ${field("date", "Année", "2026")}${field("tracknumber", "Piste", "1/12")}${field("genre", "Genre", "Pop, Rap, Électro…", "wide")}
+      </div>
+    </div>
+    <label class="check-row"><input type="checkbox" id="te-rename" checked> Renommer le fichier en « Artiste - Titre »</label>
+    <div class="actions"><button class="btn ghost" data-te="cancel">Annuler</button><button class="btn primary" data-te="save">${ico("check")} Enregistrer</button></div>`, "tageditor");
+  $("#te-file").addEventListener("change", (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    if (file.size > 15e6) return toast("Image trop lourde", "15 Mo maximum", "bad");
+    const r = new FileReader();
+    r.onload = () => { cover = r.result; $("#te-cov").querySelector("img")?.remove(); $("#te-cov").insertAdjacentHTML("beforeend", `<img src="${cover}" alt="">`); };
+    r.readAsDataURL(file);
+  });
+  c.onclick = async (e) => {
+    const a = e.target.closest("[data-te]")?.dataset.te; if (!a) return;
+    if (a === "cancel") return closeModal();
+    const fields = Object.fromEntries(["title", "artist", "album", "date", "tracknumber", "genre"].map((k) => [k, $(`#te-${k}`).value.trim()]));
+    const rename = $("#te-rename").checked;
+    const btn = e.target.closest("[data-te]"); btn.disabled = true;
+    const wasPlaying = rename && releaseIfPlaying(t.path);
+    try {
+      const r = await api("/api/tags", { method: "POST", body: { path: t.path, fields, cover, rename } });
+      S.coverBust = Date.now(); S.libDirty = true;
+      closeModal();
+      toast("Tags enregistrés", r.renamed ? `Fichier renommé : ${r.path.split(/[\\/]/).pop()}` : fields.title, "ok");
+      if (S.current?.path === t.path) { S.current.title = fields.title || S.current.title; S.current.artist = fields.artist; $("#p-title").textContent = S.current.title; $("#p-artist").textContent = S.current.artist; setCover($("#p-cover"), S.current); }
+      if (wasPlaying) toast("Lecture arrêtée", "Le fichier a été renommé : relance-le depuis la bibliothèque.");
+      if (S.view === "library") loadLibrary();
+    } catch (err) { btn.disabled = false; toast("Enregistrement impossible", err.message, "bad"); }
+  };
+}
+
+/* ───────────── Import a list of links (paste, drop, .txt/.csv) ───────────── */
+function extractUrls(text) {
+  const found = String(text || "").match(/(?:https?:\/\/|www\.)[^\s"'<>,;|]+/gi) || [];
+  const urls = found.map((u) => (u.startsWith("www.") ? "https://" + u : u).replace(/[).\]]+$/, ""));
+  return [...new Set(urls)];
+}
+// A link copied while a Mix plays carries &list=RD…: in a list it means "this song", never the whole Mix
+const linkKind = (u) => /\/playlist\?|[?&]list=/.test(u) && !/v=/.test(u) ? ["Playlist", "pl"]
+  : /youtu\.?be|youtube\.com/.test(u) ? ["Vidéo", ""] : ["Autre site", ""];
+function renderBatch(urls, source = "") {
+  go("home"); compact(true);
+  const sel = new Set(urls.map((_, i) => i));
+  results.innerHTML = `<div class="section-title"><h3>${urls.length} liens à télécharger</h3><small>${esc(source)}</small></div>
+    <div class="batch-tools"><button class="btn primary lg" id="batch-go">${ico("download")} <span id="batch-label">Tout télécharger (${urls.length})</span></button>
+      <span class="fmt-label" style="color:var(--dim)">${fmtLabel()}</span><small style="color:var(--dim)">Les playlists sont ajoutées en entier.</small></div>
+    <div class="batch" id="batch">${urls.map((u, i) => { const [k, cls] = linkKind(u); return `<div class="batch-row on" data-i="${i}"><span class="check on">${ico("check")}</span><code>${esc(u)}</code><span class="kind ${cls}">${k}</span></div>`; }).join("")}</div>`;
+  const sync = () => { $("#batch-label").textContent = sel.size ? `Tout télécharger (${sel.size})` : "Aucun lien sélectionné"; $("#batch-go").disabled = !sel.size; };
+  $("#batch").onclick = (e) => {
+    const row = e.target.closest(".batch-row"); if (!row || $("#batch-go").dataset.busy) return;
+    const i = +row.dataset.i;
+    sel.has(i) ? sel.delete(i) : sel.add(i);
+    row.classList.toggle("off", !sel.has(i)); row.querySelector(".check").classList.toggle("on", sel.has(i));
+    sync();
+  };
+  $("#batch-go").onclick = async () => {
+    const btn = $("#batch-go"); btn.disabled = true; btn.dataset.busy = 1;
+    const options = { format: S.settings.format, quality: S.settings.quality };
+    ADV_KEYS.forEach((k) => (options[k] = !!S.settings[k]));
+    let ok = 0, tracks = 0, fail = 0, n = 0;
+    const todo = [...sel].sort((a, b) => a - b);
+    for (const i of todo) {
+      n++; $("#batch-label").textContent = `Ajout ${n}/${todo.length}…`;
+      const row = $(`.batch-row[data-i="${i}"]`), kind = row.querySelector(".kind");
+      try {
+        const r = await api("/api/enqueue-url", { method: "POST", body: { url: urls[i], options: { ...options, whole_playlist: linkKind(urls[i])[1] === "pl" } } });
+        ok++; tracks += r.count || 1; row.classList.add("done"); kind.textContent = r.count > 1 ? `${r.count} titres` : "Ajouté";
+      } catch (err) { fail++; row.classList.add("fail"); kind.textContent = "Erreur"; kind.title = err.message; }
+    }
+    $("#batch-label").textContent = fail ? `${ok} ajoutés · ${fail} en erreur` : `✓ ${tracks} titre${tracks > 1 ? "s" : ""} ajouté${tracks > 1 ? "s" : ""}`;
+    toast(`${tracks} titre${tracks > 1 ? "s" : ""} ajouté${tracks > 1 ? "s" : ""} à la file`, fail ? `${fail} lien(s) en erreur (survole « Erreur » pour le détail)` : fmtLabel(), fail ? "bad" : "ok");
+  };
+  sync();
+}
+function importText(text, source) {
+  const urls = extractUrls(text);
+  if (!urls.length) return toast("Aucun lien trouvé", source ? `dans ${source}` : "", "bad"), false;
+  if (urls.length === 1) { omni.value = urls[0]; omni.dispatchEvent(new Event("input")); loadInfo(urls[0]); return true; }
+  renderBatch(urls, source); return true;
+}
+function importFile(file) {
+  if (!file) return;
+  if (file.size > 5e6) return toast("Fichier trop gros", "5 Mo maximum", "bad");
+  const r = new FileReader();
+  r.onload = () => importText(r.result, file.name);
+  r.readAsText(file);
+}
+$("#import-btn").onclick = () => $("#import-file").click();
+$("#import-file").addEventListener("change", (e) => { importFile(e.target.files[0]); e.target.value = ""; });
+omni.addEventListener("paste", (e) => {   // a text input would glue several pasted lines together
+  const t = e.clipboardData?.getData("text") || "";
+  if (extractUrls(t).length > 1) { e.preventDefault(); importText(t, "presse-papier"); }
+});
 
 /* ───────────── History ───────────── */
 async function loadHistory() {
@@ -720,7 +842,7 @@ const P = { list: [], idx: -1, shuffle: false, repeat: "off" };
 let actx, analyser, vizColors;
 
 function setCover(el, t) {
-  const url = t.video ? t.thumbnail : `/api/cover?path=${encodeURIComponent(t.path)}`;
+  const url = t.video ? t.thumbnail : `/api/cover?path=${encodeURIComponent(t.path)}&v=${S.coverBust || 0}`;
   el.style.backgroundImage = `url('${url}')${t.thumbnail ? `, url('${t.thumbnail}')` : ""}, ${genArt(t.title)}`;
 }
 function playFile(t, list = null, idx = 0) {
@@ -862,6 +984,7 @@ function drawViz() {
 const typing = (e) => /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable;
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("#modal").hidden) return closeModal();
+  if (!$("#modal").hidden) return;
   if ((e.key === "/" && !typing(e)) || (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))) {
     e.preventDefault(); go("home"); omni.focus(); omni.select(); return;
   }
@@ -876,7 +999,8 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("paste", (e) => {
   if (typing(e)) return;
   const t = (e.clipboardData?.getData("text") || "").trim();
-  if (t && isUrl(t)) { omni.value = t; omni.dispatchEvent(new Event("input")); loadInfo(t); }
+  if (extractUrls(t).length > 1) importText(t, "presse-papier");
+  else if (t && isUrl(t)) { omni.value = t; omni.dispatchEvent(new Event("input")); loadInfo(t); }
 });
 let dragDepth = 0;
 window.addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; $("#dropzone").classList.add("on"); });
@@ -884,9 +1008,11 @@ window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth =
 window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => {
   e.preventDefault(); dragDepth = 0; $("#dropzone").classList.remove("on");
-  const t = (e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain") || "").split("\n")[0].trim();
-  if (t && isUrl(t)) { omni.value = t; omni.dispatchEvent(new Event("input")); loadInfo(t); }
-  else toast("Lien non reconnu", "Dépose un lien YouTube", "bad");
+  const file = e.dataTransfer.files?.[0];
+  if (file) return /\.(txt|csv|m3u8?)$/i.test(file.name) || file.type.startsWith("text/") ? importFile(file)
+    : toast("Fichier non pris en charge", "Dépose un lien, ou un fichier .txt / .csv de liens", "bad");
+  const t = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain") || "";
+  if (!importText(t, "glisser-déposer")) toast("Lien non reconnu", "Dépose un lien YouTube", "bad");
 });
 
 /* ───────────── Lyrics panel ───────────── */
@@ -1058,6 +1184,60 @@ document.addEventListener("click", (e) => {
   if (a === "install") installAppUpdate();
 });
 
+/* ───────────── First launch ───────────── */
+function startOnboarding() {
+  let step = 0;
+  const fmts = [["mp3", "MP3", "Compatible partout"], ["m4a", "M4A", "Idéal iPhone / Mac"], ["flac", "FLAC", "Sans perte"], ["opus", "OPUS", "Le plus léger"]];
+  const steps = [
+    () => ({ title: "Bienvenue dans Moonjor 🌙", sub: "Ta musique YouTube, propre et rangée, en un clic.", body: `<ul>
+      <li><span class="fi">${ico("search")}</span><div><b>Cherche ou colle un lien</b><small>Vidéo, playlist, Mix ou YouTube Music. Ctrl+V marche n'importe où.</small></div></li>
+      <li><span class="fi">${ico("image")}</span><div><b>Fichiers impeccables</b><small>Pochette carrée, titre, artiste, album et paroles intégrés.</small></div></li>
+      <li><span class="fi">${ico("puzzle")}</span><div><b>Directement depuis YouTube</b><small>Avec l'extension Chrome, un bouton « Télécharger » sous chaque vidéo.</small></div></li></ul>` }),
+    () => ({ title: "Où ranger ta musique ?", sub: "Tu pourras changer ça plus tard dans Réglages.", body: `
+      <div class="field"><label>Dossier de destination</label><div class="row"><input class="input" id="ob-dir" value="${esc(S.settings.output_dir)}"><button class="btn ghost" data-ob="pick">Parcourir…</button></div></div>
+      <div class="field"><label>Format préféré</label><div class="ob-fmts">${fmts.map(([id, l, d]) => `<button data-obf="${id}" class="${S.settings.format === id ? "on" : ""}"><b>${l}</b><small>${d}</small></button>`).join("")}</div></div>` }),
+    () => ({ title: "Télécharger depuis YouTube", sub: "Optionnel : ajoute le bouton Moonjor sous les vidéos.", body: `<ul>
+      <li><span class="fi">${ico("puzzle")}</span><div><b>Extension Chrome (Edge, Brave…)</b><small>Chrome demande 3 clics pour l'ajouter : l'assistant te guide et confirme quand c'est bon.</small></div></li></ul>
+      <div class="row" style="margin-top:16px"><button class="btn primary" data-ob="ext">${ico("puzzle")} Ajouter l'extension</button></div>` }),
+    () => ({ title: "C'est prêt !", sub: "Quelques astuces pour aller vite :", body: `<ul>
+      <li><span class="fi"><kbd>/</kbd></span><div><b>Rechercher</b><small>Appuie sur / ou Ctrl+K depuis n'importe où.</small></div></li>
+      <li><span class="fi"><kbd>L</kbd></span><div><b>Paroles en karaoké</b><small>Pendant la lecture, pour suivre les paroles synchronisées.</small></div></li>
+      <li><span class="fi">${ico("alert")}</span><div><b>Un souci ?</b><small>Réglages → Aide → Signaler un problème.</small></div></li></ul>` }),
+  ];
+  const finish = () => { saveSettings({ onboarded: true }); closeModal(); omni.focus(); };
+  const render = () => {
+    const s = steps[step]();
+    const card = openModal(`<div class="ob-hero"><div class="logo"><span></span></div><h4>${s.title}</h4><p>${s.sub}</p></div>
+      <div class="ob-body">${s.body}</div>
+      <div class="ob-foot"><div class="ob-dots">${steps.map((_, i) => `<i class="${i === step ? "on" : ""}"></i>`).join("")}</div>
+        ${step < steps.length - 1 ? `<button class="btn ghost" data-ob="skip">Passer</button>` : ""}
+        ${step ? `<button class="btn ghost" data-ob="back">Retour</button>` : ""}
+        <button class="btn primary" data-ob="next">${step === 0 ? "Commencer" : step === steps.length - 1 ? "C'est parti" : "Suivant"}</button></div>`, "onboard");
+    card.onclick = async (e) => {
+      const f = e.target.closest("[data-obf]");
+      if (f) { $$(".ob-fmts button").forEach((b) => b.classList.toggle("on", b === f)); return; }
+      const a = e.target.closest("[data-ob]")?.dataset.ob; if (!a) return;
+      if (a === "pick") {
+        try { const r = await api("/api/pick-folder", { method: "POST" }); if (r.path) $("#ob-dir").value = r.path; }
+        catch { toast("Sélecteur indisponible", "Saisis le chemin à la main.", "bad"); }
+        return;
+      }
+      if (a === "ext") { await saveSettings({ onboarded: true }); closeModal(); go("settings"); openExtGuide(); return; }
+      if (a === "skip") return finish();
+      if (a === "back") { step--; return render(); }
+      if (step === 1) {   // save folder + format before moving on
+        const chosen = $(".ob-fmts button.on")?.dataset.obf || S.settings.format;
+        const q = FORMATS.find((x) => x.id === chosen).q[0][0];
+        if (!(await saveSettings({ output_dir: $("#ob-dir").value.trim(), format: chosen, quality: q }))) return;
+        renderFormatBar(); fillSettings(); S.libDirty = true;
+      }
+      if (step === steps.length - 1) return finish();
+      step++; render();
+    };
+  };
+  render();
+}
+
 /* ───────────── Bug report ───────────── */
 async function openReport(jobId = null) {
   const c = openModal(`<h4>Signaler un problème</h4>
@@ -1138,7 +1318,7 @@ function openExtGuide() {
   }, 2000);
 }
 $("#ext-guide").onclick = openExtGuide;
-refreshExt().then((d) => { if (d.show_guide || location.hash === "#extension") { go("settings"); openExtGuide(); } });
+
 setInterval(refreshExt, 60000);
 $("#ext-open").onclick = () => api("/api/extension/open", { method: "POST" }).catch((err) => toast("Impossible d'ouvrir", err.message, "bad"));
 $("#ext-path").onclick = (e) => e.target.select();
@@ -1169,6 +1349,9 @@ setInterval(reportFocus, 20000);
   fillSettings();
   connectEvents();
   reportFocus();
+  const ext = await refreshExt();
+  if (ext.show_guide || location.hash === "#extension") { go("settings"); openExtGuide(); }
+  else if (S.settings.onboarded === false) startOnboarding();
   loadUpdate();
   loadAppUpdate();
   setTimeout(() => { loadUpdate(); loadAppUpdate(); }, 8000);

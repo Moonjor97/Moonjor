@@ -1,6 +1,7 @@
 """Moonjor local web server (binds to 127.0.0.1 only)."""
 from __future__ import annotations
 
+import base64
 import io
 import json
 import os
@@ -16,10 +17,11 @@ import time
 
 from werkzeug.exceptions import HTTPException
 
-from . import __version__, app_update, core, diagnostics, lyrics, updater
+from . import __version__, app_update, core, diagnostics, lyrics, tags, updater
 from .paths import EXTENSION_DIR, FROZEN, STATIC
 
 app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024   # covers are sent as base64: keep requests bounded
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
 
@@ -209,7 +211,7 @@ def api_file_delete():
     try:
         p.unlink()
     except PermissionError:
-        return err("Fichier en cours d'utilisation : arrête la lecture puis réessaie", 409)
+        return err(BUSY, 409)
     for side in (p.with_suffix(".lrc"),):   # sidecar lyrics go with the track
         side.unlink(missing_ok=True)
     return jsonify(ok=True)
@@ -373,6 +375,49 @@ def api_update_check():
 @app.post("/api/update/install")
 def api_update_install():
     return jsonify(updater.install())
+
+
+# ── Tag editor ─────────────────────────────────────────────────────────────
+BUSY = "Fichier en cours d'utilisation : arrête la lecture puis réessaie"
+
+
+@app.get("/api/tags")
+def api_tags():
+    p = core.safe_library_path(request.args.get("path", ""))
+    if not p:
+        abort(404)
+    return jsonify({**tags.read(p), "has_cover": core.embedded_cover(p) is not None})
+
+
+@app.post("/api/tags")
+def api_tags_write():
+    body = request.json or {}
+    p = core.safe_library_path(body.get("path", ""))
+    if not p:
+        return err("Fichier introuvable", 404)
+    fields = body.get("fields") if isinstance(body.get("fields"), dict) else {}
+    cover = None
+    if body.get("cover"):
+        raw = str(body["cover"]).split(",", 1)[-1]
+        try:
+            data = base64.b64decode(raw, validate=True)
+        except Exception:
+            return err("Image invalide")
+        try:
+            cover = tags.square_jpeg(data)
+        except ValueError as e:
+            return err(str(e))
+    try:
+        tags.write(p, fields, cover)
+        new = p
+        if body.get("rename") and str(fields.get("title") or "").strip():
+            new = tags.rename_to_tags(p, str(fields.get("artist") or "").strip(), str(fields["title"]).strip())
+    except ValueError as e:
+        return err(str(e))
+    except PermissionError:
+        return err(BUSY, 409)
+    core.update_history_file(str(p), str(new), {k: str(v).strip() for k, v in fields.items() if isinstance(v, str)})
+    return jsonify({"path": str(new), "tags": tags.read(new), "renamed": new != p})
 
 
 # ── Bug report & log ───────────────────────────────────────────────────────
