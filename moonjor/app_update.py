@@ -58,7 +58,7 @@ def check(force: bool = False) -> dict:
         try:
             with _get(f"{API}/repos/{REPO}/releases/latest") as r:
                 rel = json.loads(r.read().decode())
-            version = (rel.get("tag_name") or "").lstrip("vV")
+            version = re.sub(r"^[vV]\.?", "", rel.get("tag_name") or "")   # v1.2.0, V1.2.0, V.1.2.0
             assets = rel.get("assets") or []
             exe = next((a for a in assets if re.match(r"Moonjor-Setup-.*\.exe$", a.get("name", ""))), None)
             sha = None
