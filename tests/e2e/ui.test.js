@@ -170,13 +170,14 @@ const SHOTS = process.env.SHOTS;
     await page.fill("#lib-filter", "");
     await page.waitForTimeout(700);
     await shot("e2e-library");
+    assert.ok(await page.locator(".lib-grid.list").count(), "list view by default");
     await page.click("#lib-view");
-    assert.ok(await page.locator(".lib-grid.list").count());
+    assert.equal(await page.locator(".lib-grid.list").count(), 0, "grid view");
   });
 
   await step("paroles synchronisées dans le lecteur", async () => {
     await page.keyboard.press("Escape");
-    await page.click("#lib-view");                       // back to grid
+    await page.click("#lib-view");                       // back to the list
     await page.click(".lt >> nth=0");
     await page.keyboard.press("l");
     await page.waitForSelector(".ly-line");
@@ -201,8 +202,41 @@ const SHOTS = process.env.SHOTS;
     assert.equal((await api("/api/library")).length, 1);
   });
 
-  await step("historique", async () => {
+  await step("studio : import d'un fichier, aperçu A/B, remaster", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "moonjor-studio-"));
+    const mp3 = path.join(dir, "Nora Test - Lumière.mp3");
+    execSync(`ffmpeg -loglevel error -y -f lavfi -i "anoisesrc=d=25:c=pink:a=0.2" -af lowpass=f=11000 -ac 2 -c:a libmp3lame -b:a 128k -metadata title=Lumière -metadata artist="Nora Test" "${mp3}"`);
     await page.keyboard.press("4");
+    await page.waitForSelector("#st-rows .st-row");
+    const before = await page.locator(".st-row").count();
+    await page.evaluate(async (bytes) => {                 // same path as a file dropped on the window
+      const f = new File([new Uint8Array(bytes)], "Nora Test - Lumière.mp3", { type: "audio/mpeg" });
+      const dt = new DataTransfer(); dt.items.add(f);
+      window.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, [...fs.readFileSync(mp3)]);
+    await page.waitForFunction((n) => document.querySelectorAll(".st-row").length === n + 1, before);
+    assert.ok(await page.locator(".st-row.on", { hasText: "Lumière" }).count(), "imported file is selected");
+    await page.click('[data-p="clarte"]');
+    await page.click("#ab-make");
+    await page.waitForSelector("#ab-play", { timeout: 60000 });
+    await page.click("#ab-play");
+    await page.waitForFunction(() => document.querySelector("#ab-bar i").style.width && parseFloat(document.querySelector("#ab-bar i").style.width) > 1);
+    await page.keyboard.press("a");
+    assert.ok(await page.locator('#ab-switch [data-ab="a"].on').count());
+    await shot("e2e-studio");
+    await page.click("#ab-play");
+    await page.click("#st-go");
+    await page.waitForSelector(".toast.ok >> text=Remaster lancé");
+    for (let i = 0; i < 120 && (await api("/api/jobs")).some((j) => j.kind === "remaster" && j.status !== "done" && j.status !== "error"); i++) await page.waitForTimeout(500);
+    const job = (await api("/api/jobs")).find((j) => j.kind === "remaster");
+    assert.equal(job.status, "done", job.error);
+    assert.match(job.filepath, /Nora Test - Lumière \(Remaster\)\.flac$/);
+    await page.waitForFunction(() => [...document.querySelectorAll(".st-row")].some((r) => r.textContent.includes("(Remaster)")));
+    for (const p of (await api("/api/library")).filter((t) => /Lumière/.test(t.path))) await api("/api/file", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: p.path }) });
+  });
+
+  await step("historique", async () => {
+    await page.keyboard.press("5");
     await page.waitForSelector("#history-list .job");
     assert.equal(await page.locator("#history-list .job").count(), 2);
   });
@@ -260,7 +294,7 @@ const SHOTS = process.env.SHOTS;
   });
 
   await step("réglages : thème, modèle, simultanés", async () => {
-    await page.keyboard.press("5");
+    await page.keyboard.press("6");
     await page.click('[data-acc="sunset"]');
     assert.equal(await page.evaluate(() => document.documentElement.dataset.accent), "sunset");
     await page.click('[data-tpl="%(track,title)s"]');

@@ -1,15 +1,10 @@
-## Moonjor 1.2.0
+## Moonjor 1.3.0
 
 **Nouveautés**
-- **Mise à jour automatique de Moonjor** : quand une nouvelle version sort, un bandeau la propose. Un clic suffit : téléchargement vérifié, installation et redémarrage automatiques.
-- **Assistant pour l'extension Chrome**, proposé à la fin de l'installation. Il détecte quand l'extension est branchée.
-- **Mix YouTube** : « Toute la playlist » fonctionne aussi avec les Mix.
+- **Studio** : importe tes propres musiques (bouton « Importer » ou glisser-déposer sur la fenêtre) et remasterise-les. Cinq préréglages (Clarté, Punch, Volume homogène, Nettoyage, Mastering complet), trois intensités, et un fichier FLAC 24 bits, MP3 320 kbps ou au format d'origine.
+- **Écoute avant / après** : 20 secondes de l'original et du remaster, jouées au même volume pour entendre la seule différence de son. Touches A et B pour basculer.
+- **L'original n'est jamais modifié** : le remaster est enregistré à côté, avec « (Remaster) » dans son nom, ses tags, sa pochette et ses paroles.
+- **Nouvelle interface** : thème « Nuit maîtrisée », plus sobre et plus lisible, bibliothèque en liste par défaut, barre de titre de Windows aux couleurs de Moonjor.
+- Les polices sont intégrées à l'application : l'interface est identique même sans connexion.
 
-**Sécurité et fiabilité**
-- Les sites web ne peuvent plus envoyer d'ordres à Moonjor.
-- Les réglages sont vérifiés (dossier, modèle de nom, débit…).
-- La musique va dans le vrai dossier Musique de Windows (y compris avec OneDrive).
-- Les erreurs de cookies Chrome/Edge sont expliquées, Firefox est recommandé.
-- Moonjor est plus robuste quand Windows verrouille un fichier.
-
-**Installation** : télécharge `Moonjor-Setup-1.2.0.exe` ci-dessous et double-clique dessus. Si Windows affiche « Windows a protégé votre ordinateur » : *Informations complémentaires → Exécuter quand même*.
+**Installation** : télécharge `Moonjor-Setup-1.3.0.exe` ci-dessous et double-clique dessus. Si Windows affiche « Windows a protégé votre ordinateur » : *Informations complémentaires → Exécuter quand même*. Si Moonjor 1.2.0 est déjà installé, il te proposera la mise à jour tout seul.

@@ -1,7 +1,7 @@
 ; Moonjor — installateur Windows (Inno Setup 6)
 ; Compilé par GitHub Actions : iscc /DAppVersion=1.1.0 packaging\installer.iss
 #ifndef AppVersion
-  #define AppVersion "1.2.0"
+  #define AppVersion "1.3.0"
 #endif
 
 [Setup]

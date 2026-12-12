@@ -72,6 +72,59 @@ def open_path(path) -> None:
         pass
 
 
+# ── window title bar ───────────────────────────────────────────────────────
+TITLE_BAR = {"caption": "#100f18", "text": "#efedf7", "border": "#2a2839"}
+
+
+def colorref(hex_color: str) -> int:
+    """'#rrggbb' → Windows COLORREF (0x00BBGGRR)."""
+    h = hex_color.lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return r | (g << 8) | (b << 16)
+
+
+def window_handle(window) -> int | None:
+    """HWND of a pywebview window (WinForms backend), else None."""
+    try:
+        return int(window.native.Handle.ToInt64())
+    except Exception:
+        pass
+    if not WINDOWS:
+        return None
+    try:
+        import ctypes
+        return ctypes.windll.user32.FindWindowW(None, window.title) or None
+    except Exception:
+        return None
+
+
+def style_title_bar(window, colors: dict = TITLE_BAR) -> bool:
+    """Paint the native title bar in Moonjor's colours, keeping the real Windows buttons,
+    snapping and resizing. Windows 11 takes the exact colours; Windows 10 gets its dark mode."""
+    if not WINDOWS:
+        return False
+    hwnd = window_handle(window)
+    if not hwnd:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    dwm = ctypes.windll.dwmapi
+
+    def set_attr(attr: int, value: int) -> bool:
+        v = wintypes.DWORD(value)
+        return dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), attr, ctypes.byref(v), ctypes.sizeof(v)) == 0
+
+    ok = set_attr(20, 1) or set_attr(19, 1)          # DWMWA_USE_IMMERSIVE_DARK_MODE (19 on early Windows 10)
+    set_attr(35, colorref(colors["caption"]))         # DWMWA_CAPTION_COLOR  (Windows 11)
+    set_attr(36, colorref(colors["text"]))            # DWMWA_TEXT_COLOR
+    set_attr(34, colorref(colors["border"]))          # DWMWA_BORDER_COLOR
+    try:   # Windows 10 only repaints the frame when the window is re-activated
+        ctypes.windll.user32.SetWindowPos(wintypes.HWND(hwnd), None, 0, 0, 0, 0, 0x0027)  # NOSIZE|NOMOVE|NOZORDER|FRAMECHANGED
+    except Exception:
+        pass
+    return ok
+
+
 # ── tray icon ──────────────────────────────────────────────────────────────
 def menu_spec(open_app, open_music, quit_app):
     """(label, callback, is_default) — kept separate from pystray so it can be tested anywhere."""

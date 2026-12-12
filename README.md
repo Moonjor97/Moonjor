@@ -22,7 +22,8 @@ Moonjor est une application locale : un petit serveur Python (Flask + [yt-dlp](h
 | ⚡ **File parallèle** | 1 à 8 téléchargements simultanés, progression, vitesse et temps restant en direct, annuler/réessayer |
 | 🎵 **Lecteur intégré** | Bibliothèque en grille ou en liste, lecture avec visualiseur audio, aléatoire, répétition, touches multimédia |
 | 🕘 **Historique** | Retrouve et re-télécharge en un clic |
-| 🎨 **Thèmes** | 6 couleurs d'accent |
+| 🎛️ **Studio** | Importe tes propres fichiers (bouton ou glisser-déposer) et remasterise-les : Clarté, Punch, Volume homogène, Nettoyage ou Mastering complet, avec écoute avant/après au même volume |
+| 🎨 **Interface** | Thème sombre « Nuit maîtrisée », barre de titre aux couleurs de l'app, 6 couleurs d'accent, polices intégrées (marche hors ligne) |
 | ⌨️ **Raccourcis** | `/` ou `Ctrl K` pour chercher, `Ctrl V` n'importe où pour coller un lien, glisser-déposer de lien, `Espace` lecture/pause, `←/→` ±10 s, `1`–`5` pour changer de page |
 | 🎤 **Paroles** | Intégrées au fichier + `.lrc` synchronisé, affichage karaoké dans le lecteur |
 | 🧩 **Extension Chrome** | Bouton « Télécharger avec Moonjor » sous chaque vidéo YouTube |
@@ -66,6 +67,19 @@ Installation : Moonjor → **Réglages → Extension Chrome → Ouvrir**, puis d
 2. **Charger l'extension non empaquetée** → choisis ce dossier
 
 Moonjor doit être lancé. S'il est fermé, le bouton propose de le démarrer : Windows ouvre l'application via le lien `moonjor://` et le téléchargement démarre tout seul. L'extension marche aussi dans Edge, Brave et Opera. Le Chrome Web Store refuse les extensions de téléchargement YouTube, d'où l'installation manuelle.
+
+## 🎛️ Studio : importer et remasteriser
+
+- **Importer** : bouton « Importer » (Bibliothèque ou Studio), ou glisse des fichiers audio sur la fenêtre (MP3, M4A, FLAC, OPUS, OGG, WAV, AAC). Ils sont copiés dans le sous-dossier `Importés` de ta bibliothèque, avec leur fichier `.lrc` s'il existe.
+- **Remasteriser** : choisis un ou plusieurs morceaux, un préréglage et une intensité (légère, normale, forte), puis le format du fichier créé (FLAC 24 bits, MP3 320 kbps, ou le même que l'original).
+  - *Clarté* : aigus et voix ravivés, y compris au-dessus de la coupure des MP3 (excitateur d'harmoniques).
+  - *Punch* : basses plus présentes, compression douce.
+  - *Volume homogène* : tous les titres à −14 LUFS, sans toucher au son.
+  - *Nettoyage* : souffle, clics et grésillements réduits.
+  - *Mastering complet* : tout combiné, plus une légère largeur stéréo ; les titres trop faibles remontent à −11 LUFS.
+- **Avant / après** : 20 secondes du morceau, l'original et le remaster joués en même temps au même volume ; on bascule avec le bouton ou les touches `A` et `B`.
+- **L'original n'est jamais modifié** : le résultat s'appelle « Titre (Remaster).flac », à côté de l'original, avec ses tags, sa pochette et ses paroles. Les remasters passent par la même file d'attente que les téléchargements.
+- Un remaster ne recrée pas ce que la compression a effacé : il rend le son plus clair, plus équilibré et plus régulier. Un limiteur garde toujours les crêtes sous −1 dB.
 
 ## 🎤 Paroles, notifications, mises à jour
 
@@ -115,7 +129,8 @@ moonjor/notify.py      Notifications système
 moonjor/updater.py     Mises à jour de yt-dlp
 moonjor/app_update.py  Mises à jour de Moonjor (GitHub Releases)
 moonjor/tags.py        Éditeur de tags et de pochette
-moonjor/desktop.py     Zone de notification, démarrage avec Windows
+moonjor/studio.py      Studio : import de fichiers, remaster FFmpeg, aperçu avant/après
+moonjor/desktop.py     Zone de notification, démarrage avec Windows, barre de titre
 moonjor/diagnostics.py Journal et rapport de bug
 extension/             Extension Chrome (Manifest V3)
 packaging/             PyInstaller, Inno Setup, icônes, tests de l'exécutable et de l'installateur
@@ -127,7 +142,7 @@ moonjor/static/        Interface (HTML/CSS/JS sans framework)
 
 ```bash
 pip install pytest
-pytest                     # 122 tests : moteur, API, sécurité, paroles, tags, mises à jour, zone de notification, YouTube/SponsorBlock/LRCLIB/GitHub réels
+pytest                     # 135 tests : moteur, API, sécurité, paroles, tags, mises à jour, zone de notification, YouTube/SponsorBlock/LRCLIB/GitHub réels
 pytest -m "not network"    # sans Internet
 ```
 

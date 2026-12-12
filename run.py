@@ -177,7 +177,8 @@ def main():
             except Exception:
                 pass
             window = webview.create_window("Moonjor", url, width=1320, height=860, min_size=(900, 620),
-                                           background_color="#07060b", hidden=bool(args.minimized and tray))
+                                           background_color="#14131d", hidden=bool(args.minimized and tray))
+            window.events.shown += lambda: desktop.style_title_bar(window)
 
             def on_closing():
                 """Closing the window keeps Moonjor in the tray (downloads + Chrome extension keep working)."""

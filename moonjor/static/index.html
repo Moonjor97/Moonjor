@@ -4,26 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Moonjor</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌙</text></svg>">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="/static/icon.png">
+  <link rel="preload" href="/static/fonts/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
-
   <div class="app">
     <!-- ───────── Sidebar ───────── -->
     <aside class="sidebar">
       <div class="brand">
         <div class="logo"><span></span></div>
-        <div class="brand-text"><b>Moonjor</b><small>Music downloader</small></div>
+        <div class="brand-text"><b>Moonjor</b></div>
       </div>
       <nav class="nav">
-        <button class="nav-item active" data-view="home"><svg data-i="compass"></svg><span>Découvrir</span></button>
+        <button class="nav-item active" data-view="home"><svg data-i="compass"></svg><span>Rechercher</span></button>
         <button class="nav-item" data-view="queue"><svg data-i="download"></svg><span>Téléchargements</span><em class="badge" id="queue-badge" hidden>0</em></button>
         <button class="nav-item" data-view="library"><svg data-i="library"></svg><span>Bibliothèque</span></button>
+        <button class="nav-item" data-view="studio"><svg data-i="sliders"></svg><span>Studio</span></button>
         <button class="nav-item" data-view="history"><svg data-i="clock"></svg><span>Historique</span></button>
         <button class="nav-item" data-view="settings"><svg data-i="settings"></svg><span>Réglages</span></button>
       </nav>
@@ -41,9 +38,8 @@
       <!-- HOME -->
       <section class="view active" id="view-home">
         <header class="hero">
-          <p class="eyebrow"><svg data-i="sparkles"></svg> Rapide · Sans pub · Haute qualité</p>
-          <h1>Toute la musique de YouTube,<br><span class="grad">directement dans ta bibliothèque.</span></h1>
-          <p class="sub">Colle un lien (vidéo, playlist, YouTube Music) ou cherche un titre. Moonjor s'occupe de la pochette, des tags et de la conversion.</p>
+          <h1>Que veux-tu écouter ?</h1>
+          <p class="sub">Cherche un titre ou colle un lien YouTube : vidéo, playlist ou YouTube Music. Moonjor s'occupe de la pochette, des tags et du format.</p>
         </header>
 
         <form class="omnibox" id="omnibox" autocomplete="off">
@@ -100,6 +96,7 @@
         <header class="view-head">
           <div><h2>Bibliothèque</h2><p id="lib-sub">Tes musiques téléchargées</p></div>
           <div class="actions">
+            <button class="btn ghost" id="lib-import" title="Copier des musiques de ton ordinateur dans la bibliothèque"><svg data-i="upload"></svg> Importer</button>
             <div class="mini-search"><svg data-i="search"></svg><input id="lib-filter" placeholder="Filtrer…"></div>
             <div class="select-wrap small"><select id="lib-sort"><option value="date">Récents</option><option value="title">Titre</option><option value="artist">Artiste</option><option value="size">Taille</option></select><svg data-i="chevron-down"></svg></div>
             <button class="icon-btn" id="lib-view" title="Grille / liste"><svg data-i="grid"></svg></button>
@@ -107,6 +104,34 @@
           </div>
         </header>
         <div id="lib-list" class="lib-grid"></div>
+      </section>
+
+      <!-- STUDIO -->
+      <section class="view" id="view-studio">
+        <header class="view-head">
+          <div><h2>Studio</h2><p>Améliore le son de tes morceaux. L'original n'est jamais modifié.</p></div>
+          <div class="actions"><button class="btn ghost" id="st-import"><svg data-i="upload"></svg> Importer des fichiers</button></div>
+        </header>
+        <div class="studio">
+          <div class="st-left">
+          <div class="st-list">
+            <div class="st-tools">
+              <button class="check" id="st-all" title="Tout sélectionner"><svg data-i="check"></svg></button>
+              <div class="mini-search"><svg data-i="search"></svg><input id="st-filter" placeholder="Filtrer tes morceaux…"></div>
+              <small id="st-count">Aucun morceau choisi</small>
+            </div>
+            <div class="st-rows" id="st-rows"></div>
+          </div>
+          <div class="ab" id="st-ab"></div>
+          </div>
+          <aside class="st-panel">
+            <div><h3>Préréglage</h3><div class="presets" id="st-presets"></div></div>
+            <div><h3>Intensité</h3><div class="seg3" id="st-intensity"><button data-v="leger">Légère</button><button data-v="normal" class="on">Normale</button><button data-v="fort">Forte</button></div></div>
+            <div><h3>Fichier créé</h3><div class="select-wrap"><select id="st-output"></select><svg data-i="chevron-down"></svg></div></div>
+            <button class="btn primary lg st-go" id="st-go" disabled><svg data-i="sliders"></svg> <span id="st-go-label">Remasteriser</span></button>
+            <p class="st-note">Le nouveau fichier est enregistré à côté de l'original, avec « (Remaster) » dans son nom. Un remaster ne recrée pas ce que la compression a effacé, mais il rend le son plus clair, plus équilibré et plus régulier.</p>
+          </aside>
+        </div>
       </section>
 
       <!-- HISTORY -->
@@ -191,7 +216,7 @@
               <li><kbd>Ctrl V</kbd><span>Coller un lien n'importe où</span></li>
               <li><kbd>Espace</kbd><span>Lecture / pause</span></li>
               <li><kbd>←</kbd> <kbd>→</kbd><span>Avancer / reculer de 10 s</span></li>
-              <li><kbd>1</kbd>…<kbd>5</kbd><span>Changer de page</span></li>
+              <li><kbd>1</kbd>…<kbd>6</kbd><span>Changer de page</span></li>
               <li><kbd>L</kbd><span>Afficher les paroles</span></li>
             </ul>
           </div>
@@ -231,7 +256,7 @@
 
   <div class="modal" id="modal" hidden><div class="modal-card" id="modal-card"></div></div>
   <div class="toasts" id="toasts"></div>
-  <div class="dropzone" id="dropzone"><div><svg data-i="download"></svg><b>Dépose ton lien ici</b></div></div>
+  <div class="dropzone" id="dropzone"><div><svg data-i="download"></svg><b>Dépose ici</b><small>Un lien YouTube, une liste de liens, ou des fichiers audio à importer</small></div></div>
 
   <script src="/static/app.js"></script>
 </body>

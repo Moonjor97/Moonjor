@@ -19,6 +19,7 @@ from yt_dlp.utils import download_range_func
 from . import diagnostics
 from . import lyrics as lyrics_mod
 from . import notify
+from . import studio
 from .paths import APP_DIR, CACHE_DIR
 
 APP_DIR.mkdir(parents=True, exist_ok=True)
@@ -402,7 +403,7 @@ class Job:
             k: getattr(self, k)
             for k in ("id", "url", "title", "channel", "thumbnail", "duration", "status", "progress",
                       "speed", "eta", "size", "stage", "error", "filepath", "created", "lyrics")
-        } | {"format": self.opts.get("format"), "quality": self.opts.get("quality")}
+        } | {"format": self.opts.get("format"), "quality": self.opts.get("quality"), "kind": self.opts.get("kind") or "download"}
 
 
 class DownloadQueue:
@@ -482,20 +483,25 @@ class DownloadQueue:
     # -- worker --
     def _run(self, job: Job):
         try:
-            job.status, job.stage = "downloading", "Connexion…"
-            self.bump()
-            self._download(job)
+            if job.opts.get("kind") == "remaster":
+                self._remaster(job)
+            else:
+                job.status, job.stage = "downloading", "Connexion…"
+                self.bump()
+                self._download(job)
             job.status, job.stage, job.progress = "done", "Terminé", 100
-            add_history(job)
+            if job.opts.get("kind") != "remaster":
+                add_history(job)
             self._notify(job)
-        except Cancelled:
+        except (Cancelled, studio.Cancelled):
             job.status, job.stage = "cancelled", "Annulé"
         except Exception as e:  # noqa: BLE001
             if job.cancel_flag:
                 job.status, job.stage = "cancelled", "Annulé"
             else:
                 job.status, job.stage, job.error = "error", "Erreur", friendly_error(e)
-                diagnostics.record_error("Téléchargement", job.error, job.url, str(e))
+                diagnostics.record_error("Studio" if job.opts.get("kind") == "remaster" else "Téléchargement",
+                                         job.error, job.url, str(e))
                 self._notify(job)
         finally:
             with self.lock:
@@ -637,6 +643,23 @@ class DownloadQueue:
             except OSError:
                 pass
 
+    def _remaster(self, job: Job):
+        """Studio job: job.url is the source file in the library."""
+        o = job.opts
+        last = [0.0]
+        job.status, job.stage, job.progress = "processing", "Analyse de l'original", 0
+
+        def progress(pct: float, label: str):
+            job.progress, job.stage = round(pct, 1), label
+            if time.time() - last[0] > 0.25 or pct >= 100:
+                last[0] = time.time()
+                self.bump()
+
+        self.bump()
+        res = studio.remaster(Path(job.url), o.get("preset", "mastering"), o.get("intensity", "normal"),
+                              o.get("output", "flac"), progress, lambda: job.cancel_flag)
+        job.filepath = res["path"]
+
     def _add_lyrics(self, job: Job, info: dict, o: dict, s: dict):
         path = Path(job.filepath or "")
         if path.suffix.lower() not in LYRICS_EXT:
@@ -748,6 +771,22 @@ def enqueue_url(url: str, opts: dict, meta: dict | None = None) -> dict:
     return {"jobs": [queue.add(url, opts, meta or {}).id], "count": 1}
 
 
+def enqueue_remaster(paths: list[str], preset: str, intensity: str, output: str) -> list[str]:
+    """Queue Studio jobs for library files (validated by the caller)."""
+    from urllib.parse import quote
+    if preset not in studio.PRESETS or intensity not in studio.INTENSITY or output not in studio.OUTPUTS:
+        raise ValueError("Réglages du Studio invalides")
+    name = studio.PRESETS[preset]["name"]
+    ids = []
+    for p in paths:
+        path = Path(p)
+        meta = {"title": path.stem, "channel": f"Remaster · {name}", "thumbnail": f"/api/cover?path={quote(str(path))}"}
+        fmt = studio._encoder_key(path, output)
+        ids.append(queue.add(str(path), {"kind": "remaster", "preset": preset, "intensity": intensity,
+                                         "output": output, "format": fmt}, meta).id)
+    return ids
+
+
 def add_history(job: Job):
     item = {
         "id": job.id, "url": job.url, "title": job.title, "channel": job.channel,
@@ -795,6 +834,7 @@ def library() -> list[dict]:
                 "ext": p.suffix.lower().lstrip("."), "size": st.st_size, "mtime": st.st_mtime,
                 "thumbnail": h.get("thumbnail") or "", "duration": h.get("duration"),
                 "video": p.suffix.lower() in (".mp4", ".webm", ".mkv"),
+                "remaster": studio.SUFFIX in name,
             })
     out.sort(key=lambda x: x["mtime"], reverse=True)
     return out

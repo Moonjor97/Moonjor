@@ -17,7 +17,7 @@ import time
 
 from werkzeug.exceptions import HTTPException
 
-from . import __version__, app_update, core, desktop, diagnostics, lyrics, tags, updater
+from . import __version__, app_update, core, desktop, diagnostics, lyrics, studio, tags, updater
 from .paths import EXTENSION_DIR, FROZEN, STATIC
 
 app = Flask(__name__, static_folder=None)
@@ -44,7 +44,10 @@ def only_local():
                 or (origin.startswith("http://") and o_host in ALLOWED_HOSTS)):
             abort(403)
     if request.method in ("POST", "PUT", "PATCH", "DELETE") and not request.is_json:
-        return err("Requête refusée : JSON attendu", 415)
+        # Raw file uploads use application/octet-stream: like JSON, a web page from another
+        # site cannot send that type without a CORS pre-flight, which Moonjor never approves.
+        if not (request.path == "/api/studio/upload" and request.mimetype == "application/octet-stream"):
+            return err("Requête refusée : JSON attendu", 415)
 
 
 def err(msg: str, code: int = 400):
@@ -425,6 +428,120 @@ def api_tags_write():
         return err(BUSY, 409)
     core.update_history_file(str(p), str(new), {k: str(v).strip() for k, v in fields.items() if isinstance(v, str)})
     return jsonify({"path": str(new), "tags": tags.read(new), "renamed": new != p})
+
+
+# ── Studio: import & remaster ──────────────────────────────────────────────
+UPLOAD_LIMIT = 1024 ** 3   # 1 Go per file
+
+
+def _library_root() -> Path:
+    return Path(os.path.expanduser(core.get_settings()["output_dir"]))
+
+
+@app.get("/api/studio")
+def api_studio():
+    return jsonify({"presets": [{"id": k, "name": v["name"], "desc": v["desc"]} for k, v in studio.PRESETS.items()],
+                    "intensities": list(studio.INTENSITY), "outputs": studio.OUTPUTS,
+                    "folder": studio.IMPORT_FOLDER, "extensions": sorted(studio.AUDIO_EXT)})
+
+
+@app.post("/api/studio/import")
+def api_studio_import():
+    """Native « open files » dialog, then copy the chosen files into the library."""
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        exts = " ".join(f"*{e}" for e in sorted(studio.AUDIO_EXT))
+        paths = filedialog.askopenfilenames(title="Importer des musiques dans Moonjor",
+                                            filetypes=[("Fichiers audio", exts), ("Tous les fichiers", "*.*")])
+        root.destroy()
+    except Exception as e:  # noqa: BLE001
+        return err(f"Sélecteur de fichiers indisponible : {e}", 500)
+    if not paths:
+        return jsonify({"imported": [], "skipped": []})
+    try:
+        return jsonify(studio.import_files(list(paths), _library_root()))
+    except OSError as e:
+        return err(f"Copie impossible : {e}", 500)
+
+
+@app.put("/api/studio/upload")
+def api_studio_upload():
+    """A file dropped on the window: its bytes arrive raw, saved into the « Importés » folder."""
+    request.max_content_length = UPLOAD_LIMIT   # audio files are bigger than the app's 25 Mo default
+    name = studio.safe_filename(request.args.get("name", ""))
+    if not name or Path(name).suffix.lower() not in studio.AUDIO_EXT:
+        return err("Format non pris en charge (MP3, M4A, FLAC, OPUS, OGG, WAV, AAC)")
+    size = request.content_length or 0
+    if size > UPLOAD_LIMIT:
+        return err("Fichier trop gros (1 Go maximum)", 413)
+    try:
+        dest = studio.free_dest(studio.import_dir(_library_root()), name)
+        part = dest.with_name(dest.name + ".part")
+        written = 0
+        with open(part, "wb") as f:
+            while chunk := request.stream.read(1024 * 1024):
+                written += len(chunk)
+                if written > UPLOAD_LIMIT:
+                    raise ValueError("Fichier trop gros (1 Go maximum)")
+                f.write(chunk)
+        if not written:
+            raise ValueError("Fichier vide")
+        os.replace(part, dest)
+    except ValueError as e:
+        part.unlink(missing_ok=True)
+        return err(str(e))
+    except OSError as e:
+        return err(f"Enregistrement impossible : {e}", 500)
+    return jsonify({"imported": [str(dest)], "skipped": []})
+
+
+def _studio_paths(raw) -> list[Path]:
+    paths = []
+    for p in raw if isinstance(raw, list) else []:
+        safe = core.safe_library_path(str(p))
+        if safe and safe.suffix.lower() in studio.AUDIO_EXT:
+            paths.append(safe)
+    return paths
+
+
+@app.post("/api/studio/preview")
+def api_studio_preview():
+    body = request.json or {}
+    paths = _studio_paths([body.get("path")])
+    if not paths:
+        return err("Morceau introuvable dans la bibliothèque", 404)
+    try:
+        return jsonify(studio.preview(paths[0], str(body.get("preset")), str(body.get("intensity") or "normal")))
+    except ValueError as e:
+        return err(str(e))
+    except RuntimeError as e:
+        return err(str(e), 500)
+
+
+@app.get("/api/studio/preview/<pid>/<which>")
+def api_studio_preview_file(pid, which):
+    p = studio.preview_file(pid, which)
+    if not p:
+        abort(404)
+    return send_file(p, mimetype="audio/wav", conditional=True)
+
+
+@app.post("/api/studio/remaster")
+def api_studio_remaster():
+    body = request.json or {}
+    paths = _studio_paths(body.get("paths"))
+    if not paths:
+        return err("Choisis au moins un morceau de ta bibliothèque")
+    try:
+        ids = core.enqueue_remaster([str(p) for p in paths[:500]], str(body.get("preset")),
+                                    str(body.get("intensity") or "normal"), str(body.get("output") or "flac"))
+    except ValueError as e:
+        return err(str(e))
+    return jsonify({"jobs": ids})
 
 
 # ── Bug report & log ───────────────────────────────────────────────────────

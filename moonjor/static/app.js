@@ -59,6 +59,7 @@ const ICONS = {
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   puzzle: '<path d="M15.39 4.39a1 1 0 0 0 1.68-.47 2.5 2.5 0 1 1 3.01 3.01 1 1 0 0 0-.47 1.68l1.68 1.68a2.41 2.41 0 0 1 0 3.41l-1.68 1.69a1 1 0 0 1-1.68-.47 2.5 2.5 0 1 0-3.01 3.01 1 1 0 0 1 .47 1.68l-1.68 1.68a2.41 2.41 0 0 1-3.41 0l-1.69-1.68a1 1 0 0 0-1.68.47 2.5 2.5 0 1 1-3.01-3.01 1 1 0 0 0 .47-1.68l-1.68-1.68a2.41 2.41 0 0 1 0-3.41L4.39 8.6a1 1 0 0 1 1.68.47 2.5 2.5 0 1 0 3.01-3.01 1 1 0 0 1-.47-1.68l1.68-1.68a2.41 2.41 0 0 1 3.41 0z"/>',
   power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
   save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7M7 3v4a1 1 0 0 0 1 1h7"/>',
 };
 const ico = (n, cls = "ico") => `<svg class="${cls}" viewBox="0 0 24 24">${ICONS[n] || ""}</svg>`;
@@ -110,7 +111,7 @@ const FORMATS = [
   { sep: true },
   { id: "mp4", label: "MP4", video: true, q: [["2160", "4K · 2160p"], ["1440", "1440p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"], ["360", "360p"]] },
 ];
-const ACCENTS = { violet: ["#8b5cf6", "#ec4899"], ocean: ["#06b6d4", "#3b82f6"], sunset: ["#f97316", "#e11d48"], mint: ["#10b981", "#84cc16"], gold: ["#f59e0b", "#f43f5e"], ice: ["#a5b4fc", "#67e8f9"] };
+const ACCENTS = { violet: ["#b7a4ff", "Clair de lune"], ocean: ["#8cc8ff", "Océan"], sunset: ["#ffab8a", "Couchant"], mint: ["#7ee2b8", "Menthe"], gold: ["#f3cd78", "Or"], ice: ["#c9d3ff", "Glace"] };
 const TEMPLATES = [
   ["Artiste - Titre", "%(artist,uploader)s - %(track,title)s"],
   ["Titre seul", "%(track,title)s"],
@@ -122,7 +123,7 @@ const ADV_KEYS = ["embed_thumbnail", "square_cover", "embed_metadata", "normaliz
 
 const S = {
   settings: {}, jobs: [], prevStatus: {}, queueFilter: "all", lib: [], libDirty: true,
-  libView: localStorage.getItem("mj.libView") || "grid", current: null, view: "home",
+  libView: (() => { try { return localStorage.getItem("mj.libView") || "list"; } catch { return "list"; } })(), current: null, view: "home",
 };
 
 /* ───────────── Toasts & modal ───────────── */
@@ -170,6 +171,7 @@ function go(view) {
   if (view === "library") loadLibrary();
   if (view === "history") loadHistory();
   if (view === "queue") renderQueue(true);
+  if (view === "studio") loadStudio();
 }
 $$(".nav-item").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
 
@@ -248,7 +250,7 @@ function renderHomeEmpty() {
     ["scissors", "Découpe", "Ne garde qu'un extrait avec la double glissière."],
     ["gauge", "Volume normalisé", "Tous tes titres au même niveau sonore."],
     ["zap", "Téléchargements parallèles", "Jusqu'à 8 en même temps, suivis en direct."],
-    ["film", "Vidéo jusqu'en 4K", "MP4 en 1080p, 1440p ou 2160p."],
+    ["sliders", "Studio", "Importe tes fichiers et remasterise leur son."],
   ];
   results.innerHTML = `<div class="suggest empty"><small>Idées de recherche</small>
     <div class="chips">${sugg.map((s) => `<button class="chip" data-q="${esc(s)}">${ico("search")} ${esc(s)}</button>`).join("")}</div></div>
@@ -464,8 +466,9 @@ function connectEvents() {
     for (const j of S.jobs) {
       const prev = S.prevStatus[j.id];
       if (prev && prev !== j.status) {
-        if (j.status === "done") { toast("Téléchargement terminé", j.title, "ok", j.thumbnail); S.libDirty = true; if (S.view === "library") loadLibrary(); }
-        if (j.status === "error") toast("Échec du téléchargement", j.error || j.title, "bad");
+        const rm = j.kind === "remaster";
+        if (j.status === "done") { toast(rm ? "Remaster terminé" : "Téléchargement terminé", rm ? (j.filepath || "").split(/[\\/]/).pop() : j.title, "ok", rm ? "" : j.thumbnail); S.libDirty = true; if (S.view === "library") loadLibrary(); if (S.view === "studio") loadStudio(); }
+        if (j.status === "error") toast(rm ? "Échec du remaster" : "Échec du téléchargement", j.error || j.title, "bad");
       }
       S.prevStatus[j.id] = j.status;
     }
@@ -599,8 +602,8 @@ function renderLibrary() {
   box.innerHTML = items.map((t, i) => `
     <div class="lt ${S.current?.path === t.path ? "playing" : ""} ${audio.paused ? "paused" : ""}" data-i="${i}" style="animation-delay:${Math.min(i, 24) * 22}ms">
       ${coverHTML(t, `<button class="play-fab" tabindex="-1">${ico(S.current?.path === t.path && !audio.paused ? "pause" : "play")}</button>`)}
-      <span class="ext">${esc(t.ext)}</span>
-      <div class="meta-wrap" style="min-width:0"><b>${S.current?.path === t.path ? `<span class="eq"><i></i><i></i><i></i></span>` : ""}${esc(t.title)}</b><small>${esc(t.artist || t.folder || "—")} · ${fmtBytes(t.size)}</small></div>
+      <span class="ext ${["flac", "wav"].includes(t.ext) ? "hq" : ""}">${esc(t.ext)}</span>
+      <div class="meta-wrap" style="min-width:0"><b>${S.current?.path === t.path ? `<span class="eq"><i></i><i></i><i></i></span>` : ""}${esc(t.title)}</b><small>${t.remaster ? `<span class="rm-tag">Remaster</span> · ` : ""}${esc(t.artist || t.folder || "—")} · ${fmtBytes(t.size)}</small></div>
       <div class="more"><button class="icon-btn" data-more="${i}">${ico("more")}</button></div>
     </div>`).join("");
 }
@@ -758,6 +761,197 @@ omni.addEventListener("paste", (e) => {   // a text input would glue several pas
   if (extractUrls(t).length > 1) { e.preventDefault(); importText(t, "presse-papier"); }
 });
 
+/* ───────────── Import of audio files (dialog or drop) ───────────── */
+const AUDIO_RE = /\.(mp3|m4a|flac|opus|ogg|wav|aac)$/i;
+async function afterImport(paths, skipped = []) {
+  S.libDirty = true;
+  if (paths.length) {
+    toast(paths.length > 1 ? `${paths.length} morceaux importés` : "Morceau importé", `Rangé${paths.length > 1 ? "s" : ""} dans le dossier « Importés » de ta bibliothèque`, "ok");
+    paths.forEach((p) => ST.sel.add(p));
+    ST.focus = paths[paths.length - 1];
+  }
+  if (skipped.length) toast(`${skipped.length} fichier${skipped.length > 1 ? "s" : ""} ignoré${skipped.length > 1 ? "s" : ""}`, "Formats acceptés : MP3, M4A, FLAC, OPUS, OGG, WAV, AAC", "bad");
+  if (S.view === "library") loadLibrary();
+  else if (paths.length && S.view !== "studio") go("studio");
+  else if (S.view === "studio") loadStudio();
+}
+async function importViaDialog() {
+  try {
+    const r = await api("/api/studio/import", { method: "POST" });
+    if (r.imported.length || r.skipped.length) afterImport(r.imported, r.skipped);
+  } catch (err) { toast("Import impossible", err.message, "bad"); }
+}
+async function uploadFiles(files) {
+  const done = [], failed = [];
+  for (const [i, f] of files.entries()) {
+    if (files.length > 1) toast(`Import ${i + 1}/${files.length}`, f.name);
+    try {
+      const r = await fetch(`/api/studio/upload?name=${encodeURIComponent(f.name)}`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: f });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `Erreur ${r.status}`);
+      done.push(...d.imported);
+    } catch (err) { failed.push(`${f.name} : ${err.message}`); }
+  }
+  if (failed.length) toast("Import incomplet", failed[0], "bad");
+  afterImport(done);
+}
+$("#lib-import").onclick = importViaDialog;
+$("#st-import").onclick = importViaDialog;
+
+/* ───────────── Studio (remaster) ───────────── */
+const ST = { info: null, preset: "mastering", intensity: "normal", output: "flac", sel: new Set(), focus: null, pv: null, pvKey: "", busy: false };
+const fmtLufs = (v) => v == null ? "—" : `${v.toFixed(1).replace(".", ",").replace("-", "−")} LUFS`;
+const fmtDb = (v) => v == null ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1).replace(".", ",")} dB`;
+const stTracks = () => S.lib.filter((t) => !t.video && AUDIO_RE.test(t.path));
+
+async function loadStudio() {
+  if (!ST.info) {
+    try { ST.info = await api("/api/studio"); } catch (err) { $("#st-rows").innerHTML = errorHTML("Studio indisponible", err.message); return; }
+    $("#st-output").innerHTML = Object.entries(ST.info.outputs).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("");
+    $("#st-output").value = ST.output;
+    renderPresets();
+  }
+  if (S.libDirty || !S.lib.length) {
+    try { S.lib = await api("/api/library"); S.libDirty = false; } catch (err) { $("#st-rows").innerHTML = errorHTML("Bibliothèque illisible", err.message); return; }
+  }
+  const known = new Set(stTracks().map((t) => t.path));
+  [...ST.sel].forEach((p) => { if (!known.has(p)) ST.sel.delete(p); });
+  if (ST.focus && !known.has(ST.focus)) ST.focus = null;
+  renderStudio();
+}
+function renderPresets() {
+  $("#st-presets").innerHTML = ST.info.presets.map((p) => `<button class="preset ${p.id === ST.preset ? "on" : ""}" data-p="${p.id}" role="radio" aria-checked="${p.id === ST.preset}"><i></i><b>${esc(p.name)}</b><small>${esc(p.desc)}</small></button>`).join("");
+}
+function stVisible() {
+  const q = $("#st-filter").value.toLowerCase();
+  return stTracks().filter((t) => `${t.title} ${t.artist} ${t.folder}`.toLowerCase().includes(q));
+}
+function renderStudio() {
+  const rows = $("#st-rows"), items = stVisible();
+  if (!stTracks().length) {
+    rows.innerHTML = `<div class="st-empty"><h4>Aucun morceau pour l'instant</h4><p>Importe des fichiers de ton ordinateur, ou glisse-les sur la fenêtre.</p><button class="btn primary" data-st="import">${ico("upload")} Importer des fichiers</button></div>`;
+  } else if (!items.length) {
+    rows.innerHTML = `<div class="st-empty"><p>Aucun morceau ne correspond à ce filtre.</p></div>`;
+  } else {
+    rows.innerHTML = items.map((t) => `<div class="st-row ${ST.sel.has(t.path) ? "on" : ""} ${ST.focus === t.path ? "focus" : ""}" data-path="${esc(t.path)}">
+      <span class="check ${ST.sel.has(t.path) ? "on" : ""}">${ico("check")}</span>
+      <span class="cov" style="background:${genArt(t.title)}">${ico("music")}<img src="/api/cover?path=${encodeURIComponent(t.path)}&v=${S.coverBust || 0}" alt="" loading="lazy" onerror="this.remove()"></span>
+      <span style="min-width:0"><b>${esc(t.title)}</b><small>${t.remaster ? `<span class="rm-tag">Remaster</span> · ` : ""}${esc(t.artist || t.folder || "—")}</small></span>
+      <span class="ext">${esc(t.ext)}</span></div>`).join("");
+  }
+  stSync();
+}
+function stSync() {
+  const n = ST.sel.size;
+  $("#st-count").textContent = n ? `${n} morceau${n > 1 ? "x" : ""} choisi${n > 1 ? "s" : ""}` : "Aucun morceau choisi";
+  const vis = stVisible();
+  $("#st-all").classList.toggle("on", vis.length > 0 && vis.every((t) => ST.sel.has(t.path)));
+  $("#st-go").disabled = !n || ST.busy;
+  $("#st-go-label").textContent = n > 1 ? `Remasteriser ${n} morceaux` : "Remasteriser";
+  renderAB();
+}
+$("#st-rows").addEventListener("click", (e) => {
+  if (e.target.closest('[data-st="import"]')) return importViaDialog();
+  const row = e.target.closest(".st-row"); if (!row) return;
+  const p = row.dataset.path;
+  if (ST.sel.has(p) && ST.focus === p) ST.sel.delete(p);
+  else ST.sel.add(p);
+  ST.focus = ST.sel.has(p) ? p : [...ST.sel].pop() || null;
+  renderStudio();
+});
+$("#st-all").onclick = () => {
+  const vis = stVisible(), all = vis.every((t) => ST.sel.has(t.path));
+  vis.forEach((t) => (all ? ST.sel.delete(t.path) : ST.sel.add(t.path)));
+  if (!ST.sel.has(ST.focus)) ST.focus = [...ST.sel][0] || null;
+  renderStudio();
+};
+$("#st-filter").addEventListener("input", renderStudio);
+$("#st-presets").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-p]"); if (!b) return;
+  ST.preset = b.dataset.p; renderPresets(); renderAB();
+});
+$("#st-intensity").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-v]"); if (!b) return;
+  ST.intensity = b.dataset.v;
+  $$("#st-intensity button").forEach((x) => x.classList.toggle("on", x === b));
+  renderAB();
+});
+$("#st-output").addEventListener("change", (e) => { ST.output = e.target.value; });
+
+/* A/B: both clips play in sync; switching only swaps which one is heard. */
+const abA = new Audio(), abB = new Audio();
+let abSide = "b", abRaf = 0;
+function abStop() {
+  abA.pause(); abB.pause(); cancelAnimationFrame(abRaf);
+  const b = $("#ab-play"); if (b) b.innerHTML = ico("play");
+}
+function abApply() { abA.muted = abSide !== "a"; abB.muted = abSide !== "b"; }
+function abTick() {
+  const bar = $("#ab-bar i");
+  if (bar && abA.duration) bar.style.width = (abA.currentTime / abA.duration * 100) + "%";
+  if (Math.abs(abA.currentTime - abB.currentTime) > 0.08) abB.currentTime = abA.currentTime;
+  if (!abA.paused) abRaf = requestAnimationFrame(abTick);
+}
+abA.addEventListener("ended", abStop);
+function renderAB() {
+  const box = $("#st-ab"), t = stTracks().find((x) => x.path === ST.focus);
+  const key = `${ST.focus}|${ST.preset}|${ST.intensity}`;
+  if (!t) { abStop(); box.innerHTML = `<div class="ab-head"><b>Écouter avant / après</b></div><small class="hint">Choisis un morceau pour comparer l'original et le remaster sur un passage de 20 secondes.</small>`; return; }
+  const ready = ST.pv && ST.pvKey === key;
+  if (!ready) abStop();
+  const name = ST.info?.presets.find((p) => p.id === ST.preset)?.name || "";
+  box.innerHTML = `<div class="ab-head"><div style="min-width:0"><b>${esc(t.title)}</b><small>${esc(name)} · intensité ${({ leger: "légère", normal: "normale", fort: "forte" })[ST.intensity]}</small></div></div>
+    <div class="ab-body">${ready ? `
+      <div class="ab-ctl"><button class="play-btn" id="ab-play" title="Lecture / pause">${ico(abA.paused ? "play" : "pause")}</button>
+        <div class="ab-switch ${abSide}" id="ab-switch"><button data-ab="a" class="${abSide === "a" ? "on" : ""}">Original</button><button data-ab="b" class="${abSide === "b" ? "on" : ""}">Remaster</button></div></div>
+      <div class="ab-bar" id="ab-bar"><i></i></div>
+      <div class="ab-stats"><div>Original<b>${fmtLufs(ST.pv.before.I)}</b>crête ${fmtDb(ST.pv.before.TP)}</div><div>Remaster<b>${fmtLufs(ST.pv.after.I)}</b>crête ${fmtDb(ST.pv.after.TP)}</div></div>`
+    : `<button class="btn ghost" id="ab-make" ${ST.busy ? "disabled" : ""}>${ST.busy ? `<i class="spin"></i> Préparation de l'aperçu…` : `${ico("wave")} Préparer l'aperçu`}</button>`}</div>
+    <small class="hint">${ready ? "Les deux versions sont jouées au même volume : tu entends seulement la différence de son. Touche A ou B pour basculer." : "20 secondes du morceau, traitées avec ces réglages."}</small>`;
+}
+$("#st-ab").addEventListener("click", async (e) => {
+  if (e.target.closest("#ab-make")) {
+    const key = `${ST.focus}|${ST.preset}|${ST.intensity}`;
+    ST.busy = true; renderAB();
+    try {
+      ST.pv = await api("/api/studio/preview", { method: "POST", body: { path: ST.focus, preset: ST.preset, intensity: ST.intensity } });
+      ST.pvKey = key;
+      abA.src = `/api/studio/preview/${ST.pv.id}/a`; abB.src = `/api/studio/preview/${ST.pv.id}/b`;
+      abSide = "b"; abApply();
+    } catch (err) { toast("Aperçu impossible", err.message, "bad"); }
+    ST.busy = false; stSync();
+    return;
+  }
+  if (e.target.closest("#ab-play")) {
+    if (abA.paused) {
+      pause(); abApply();
+      abB.currentTime = abA.currentTime;
+      await Promise.all([abA.play(), abB.play()]).catch(() => {});
+      $("#ab-play").innerHTML = ico("pause"); abTick();
+    } else abStop();
+    return;
+  }
+  const side = e.target.closest("[data-ab]");
+  if (side) { abSide = side.dataset.ab; abApply(); $("#ab-switch").className = `ab-switch ${abSide}`; $$("#ab-switch button").forEach((b) => b.classList.toggle("on", b.dataset.ab === abSide)); return; }
+  const bar = e.target.closest("#ab-bar");
+  if (bar && abA.duration) { const r = bar.getBoundingClientRect(); abA.currentTime = abB.currentTime = (e.clientX - r.left) / r.width * abA.duration; abTick(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (S.view !== "studio" || typing(e) || !ST.pv || !$("#ab-switch")) return;
+  const k = e.key.toLowerCase();
+  if (k === "a" || k === "b") { e.preventDefault(); $(`#ab-switch [data-ab="${k}"]`).click(); }
+});
+$("#st-go").onclick = async () => {
+  const paths = [...ST.sel];
+  if (!paths.length) return;
+  $("#st-go").disabled = true;
+  try {
+    const r = await api("/api/studio/remaster", { method: "POST", body: { paths, preset: ST.preset, intensity: ST.intensity, output: ST.output } });
+    toast(r.jobs.length > 1 ? `${r.jobs.length} remasters lancés` : "Remaster lancé", "Suis l'avancement dans Téléchargements", "ok");
+  } catch (err) { toast("Remaster impossible", err.message, "bad"); }
+  stSync();
+};
+
 /* ───────────── History ───────────── */
 async function loadHistory() {
   const box = $("#history-list");
@@ -805,7 +999,7 @@ function fillSettings() {
   $$("[data-opt]").forEach((el) => (el.checked = !!s[el.dataset.opt]));
   $("#conc-val").textContent = s.concurrency;
   $("#tpl-presets").innerHTML = TEMPLATES.map(([l, t]) => `<button class="chip ${t === s.filename_template ? "on" : ""}" data-tpl="${esc(t)}">${esc(l)}</button>`).join("");
-  $("#accents").innerHTML = Object.entries(ACCENTS).map(([k, [a, b]]) => `<button class="accent ${k === s.accent ? "on" : ""}" data-acc="${k}" title="${k}" style="background:linear-gradient(135deg,${a},${b})"></button>`).join("");
+  $("#accents").innerHTML = Object.entries(ACCENTS).map(([k, [a, b]]) => `<button class="accent ${k === s.accent ? "on" : ""}" data-acc="${k}" title="${b}" aria-label="${b}" style="background:${a}"></button>`).join("");
   document.documentElement.dataset.accent = s.accent || "violet";
 }
 $$("[data-set]").forEach((el) => {
@@ -880,7 +1074,7 @@ function initAudioGraph() {
 function play() { if (!audio.src) return; initAudioGraph(); actx?.resume(); audio.play().catch(() => {}); }
 function pause() { audio.pause(); }
 function togglePlay() {
-  if (!audio.src) { const l = (S.lib.length ? libItems() : []).filter((x) => !x.video); if (l.length) playFile(l[0], l, 0); else toast("Rien à lire", "Télécharge d'abord un titre 🎧"); return; }
+  if (!audio.src) { const l = (S.lib.length ? libItems() : []).filter((x) => !x.video); if (l.length) playFile(l[0], l, 0); else toast("Rien à lire", "Télécharge ou importe d'abord un titre"); return; }
   audio.paused ? play() : pause();
 }
 function next(auto = false) {
@@ -899,6 +1093,7 @@ const syncPlayBtn = () => {
   $$(".lt.playing").forEach((el) => { el.classList.toggle("paused", audio.paused); el.querySelector(".play-fab").innerHTML = ico(audio.paused ? "play" : "pause"); });
 };
 audio.addEventListener("play", syncPlayBtn);
+audio.addEventListener("play", abStop);   // the Studio's A/B stops when the main player starts
 audio.addEventListener("pause", syncPlayBtn);
 audio.addEventListener("ended", () => next(true));
 audio.addEventListener("error", () => { if (audio.src) toast("Lecture impossible", S.current?.title || "", "bad"); });
@@ -992,8 +1187,8 @@ document.addEventListener("keydown", (e) => {
   if (e.code === "Space") { e.preventDefault(); togglePlay(); }
   if (e.key === "ArrowRight" && audio.src) audio.currentTime += 10;
   if (e.key === "ArrowLeft" && audio.src) audio.currentTime -= 10;
-  const views = ["home", "queue", "library", "history", "settings"];
-  if (/^[1-5]$/.test(e.key)) go(views[+e.key - 1]);
+  const views = ["home", "queue", "library", "studio", "history", "settings"];
+  if (/^[1-6]$/.test(e.key)) go(views[+e.key - 1]);
   if (e.key.toLowerCase() === "l") toggleLyrics();
 });
 document.addEventListener("paste", (e) => {
@@ -1008,9 +1203,12 @@ window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth =
 window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => {
   e.preventDefault(); dragDepth = 0; $("#dropzone").classList.remove("on");
-  const file = e.dataTransfer.files?.[0];
+  const files = [...(e.dataTransfer.files || [])];
+  const audioFiles = files.filter((f) => AUDIO_RE.test(f.name));
+  if (audioFiles.length) return uploadFiles(audioFiles);
+  const file = files[0];
   if (file) return /\.(txt|csv|m3u8?)$/i.test(file.name) || file.type.startsWith("text/") ? importFile(file)
-    : toast("Fichier non pris en charge", "Dépose un lien, ou un fichier .txt / .csv de liens", "bad");
+    : toast("Fichier non pris en charge", "Dépose des fichiers audio, un lien, ou un fichier .txt / .csv de liens", "bad");
   const t = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain") || "";
   if (!importText(t, "glisser-déposer")) toast("Lien non reconnu", "Dépose un lien YouTube", "bad");
 });
@@ -1189,7 +1387,7 @@ function startOnboarding() {
   let step = 0;
   const fmts = [["mp3", "MP3", "Compatible partout"], ["m4a", "M4A", "Idéal iPhone / Mac"], ["flac", "FLAC", "Sans perte"], ["opus", "OPUS", "Le plus léger"]];
   const steps = [
-    () => ({ title: "Bienvenue dans Moonjor 🌙", sub: "Ta musique YouTube, propre et rangée, en un clic.", body: `<ul>
+    () => ({ title: "Bienvenue dans Moonjor", sub: "Ta musique YouTube, propre et rangée, en un clic.", body: `<ul>
       <li><span class="fi">${ico("search")}</span><div><b>Cherche ou colle un lien</b><small>Vidéo, playlist, Mix ou YouTube Music. Ctrl+V marche n'importe où.</small></div></li>
       <li><span class="fi">${ico("image")}</span><div><b>Fichiers impeccables</b><small>Pochette carrée, titre, artiste, album et paroles intégrés.</small></div></li>
       <li><span class="fi">${ico("puzzle")}</span><div><b>Directement depuis YouTube</b><small>Avec l'extension Chrome, un bouton « Télécharger » sous chaque vidéo.</small></div></li></ul>` }),
