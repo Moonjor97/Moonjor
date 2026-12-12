@@ -106,6 +106,14 @@ def main():
         app.wait(15)
         srv.shutdown()
 
+    # A Moonjor left running in the notification area must not block a manual reinstall (files in use)
+    app = subprocess.Popen([str(EXE), "--headless", "--port", "8765"], env=env)
+    check(wait_status(8765) is not None, "Moonjor running before the reinstall")
+    r = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", f"/LOG={log}"], timeout=600)
+    check(r.returncode == 0, f"install over a running Moonjor (exit {r.returncode})")
+    check(app.poll() is not None, "the installer stopped the running Moonjor first")
+    time.sleep(2)
+
     # Self-update path: silent install over the existing one with /RELAUNCH=1 must restart Moonjor
     r = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER",
                         "/CLOSEAPPLICATIONS", "/RELAUNCH=1"], timeout=600)

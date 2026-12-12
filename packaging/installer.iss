@@ -66,6 +66,18 @@ begin
   Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
 end;
 
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  { Moonjor often keeps running in the notification area: Windows then refuses to replace its
+    files ("utilisé par un autre processus"). Stop it first, quietly. }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM Moonjor.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if ResultCode = 0 then
+    Sleep(1000);
+  Result := '';
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   { "Démarrer avec Windows" is set by the app itself: remove it with the app }

@@ -97,6 +97,8 @@ async function api(path, { method = "GET", body } = {}) {
   const r = await fetch(path, { method, headers: write ? { "Content-Type": "application/json" } : {},
     body: write ? JSON.stringify(body ?? {}) : undefined });
   const d = await r.json().catch(() => ({}));
+  if (r.status === 404 && !d.error && path.startsWith("/api/"))   // new interface, older engine still running
+    throw new Error("Cette fonction n'est pas encore active : quitte complètement Moonjor (clic droit sur son icône près de l'horloge → Quitter Moonjor), puis relance-le.");
   if (!r.ok) throw new Error(d.error || `Erreur ${r.status}`);
   return d;
 }
@@ -788,6 +790,7 @@ async function uploadFiles(files) {
     try {
       const r = await fetch(`/api/studio/upload?name=${encodeURIComponent(f.name)}`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: f });
       const d = await r.json().catch(() => ({}));
+      if (r.status === 404 && !d.error) throw new Error("quitte complètement Moonjor puis relance-le pour activer l'import");
       if (!r.ok) throw new Error(d.error || `Erreur ${r.status}`);
       done.push(...d.imported);
     } catch (err) { failed.push(`${f.name} : ${err.message}`); }
